@@ -1,5 +1,5 @@
 #!/bin/zsh
-# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 40 วินาที)
+# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 30 วินาที)
 # ใช้หน้าต่างทดสอบของตัวเอง "PuriTidy Space Test" ไม่แตะหน้าต่างอื่น — แต่ PuriTidy จะใช้เมาส์เอง และจอที่ทดสอบจะสลับ
 # Desktop ให้เห็น: ระหว่างรัน อย่าแตะเมาส์ (ขยับเมาส์ = PuriTidy หยุดพา แล้วข้อนั้นไม่ผ่าน)
 # ต้องมี: จอที่ทดสอบมี Desktop อย่างน้อย 2 อัน และกำลังเปิด Desktop 1 · คีย์ลัด ⌃← ⌃→ ของ Mission Control เปิดอยู่
@@ -15,12 +15,16 @@ X=${1:-600} Y=${2:-300}
 fail=0
 # บรรทัดของหน้าต่างทดสอบจากตัวอ่าน เช่น "จอ2-D2  holder  3700,300 460x312" (มี * = Desktop นั้นกำลังเปิดอยู่)
 win() { $B/probe $H | tail -n +3 | tr '\n' ' '; }
-check() {   # check <คำอธิบาย> <ข้อความที่ต้องพบ> [<ข้อความที่ต้องไม่พบ>]
-  local got="$(win)"
-  if [[ "$got" == *"$2"* && ( -z "${3:-}" || "$got" != *"$3"* ) ]]; then echo "ok    $1 · $got"
-  else echo "FAIL  $1 · ได้ $got"; fail=$((fail+1)); fi
+check() {   # check <คำอธิบาย> <ข้อความที่ต้องพบ> [<ข้อความที่ต้องไม่พบ>] — รอผลได้ถึง 15 วินาที (PuriTidy รอเมาส์นิ่งก่อนเริ่มพา)
+  local got=""
+  for _ in {1..30}; do
+    got="$(win)"
+    if [[ "$got" == *"$2"* && ( -z "${3:-}" || "$got" != *"$3"* ) ]]; then echo "ok    $1 · $got"; return; fi
+    sleep 0.5
+  done
+  echo "FAIL  $1 · ได้ $got"; fail=$((fail+1))
 }
-$B/holder 60 $X $Y & H=$!
+$B/holder 120 $X $Y & H=$!
 trap 'kill $H 2>/dev/null' EXIT
 sleep 2.5
 check "เปิดบน Desktop 1 ที่กำลังเปิดอยู่" "-D1*  holder  $X,$Y"
@@ -28,14 +32,14 @@ check "เปิดบน Desktop 1 ที่กำลังเปิดอย�
 # และจะไปสลับจอที่ผู้ใช้กำลังใช้ — เลิกตรงนี้ (เจอจริง 17 ธ.ค. 69)
 [[ $fail == 0 ]] || { echo "เลิกทดสอบ: จอที่จะทดสอบต้องเปิด Desktop 1 อยู่"; exit 1; }
 
-open -g "puritidy://moveToDesktop?pid=$H&desktop=2"; sleep 6
+open -g "puritidy://moveToDesktop?pid=$H&desktop=2"
 check "สั่งพาไป Desktop 2: หน้าต่างไปถึง จอกลับมา Desktop 1 ตำแหน่งเท่าเดิม" "-D2  holder  $X,$Y" "D2*"
 
 for round in 1 2; do
   open -g "puritidy://snapshot"; sleep 2.5
-  kill -USR1 $H; sleep 2      # หน้าต่างย้ายตัวเองมา Desktop ที่เปิดอยู่ = เลียนแบบระบบย้ายมากองรวมตอนจอหาย
+  kill -USR1 $H; sleep 1      # หน้าต่างย้ายตัวเองมา Desktop ที่เปิดอยู่ = เลียนแบบระบบย้ายมากองรวมตอนจอหาย
   check "รอบ $round: ถูกย้ายมากอง Desktop 1" "-D1*  holder"
-  open -g "puritidy://restoreAll"; sleep 8
+  open -g "puritidy://restoreAll"
   check "รอบ $round: จัดคืนแล้วกลับ Desktop 2 เอง จอยังเปิด Desktop 1" "-D2  holder  $X,$Y" "D2*"
 done
 

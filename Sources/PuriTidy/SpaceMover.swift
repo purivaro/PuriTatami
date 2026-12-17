@@ -20,9 +20,10 @@ enum SpaceMover {
     private static let log = Logger(subsystem: "com.purivaro.puritidy", category: "spaces")
     private static let source = CGEventSource(stateID: .hidSystemState)
     /// ระยะที่ลากเพื่อดูว่าหน้าต่างขยับตามจริงไหม (pt)
-    private static let nudge: CGFloat = 8
+    private static let nudge: CGFloat = 18
     /// จุดล่าสุดที่เราวางเมาส์ไว้ — ถ้าเมาส์ไม่อยู่ตรงนี้แล้ว แปลว่าผู้ใช้ขยับเอง
     private static var parked = CGPoint.zero
+    private static var gesture: Int64 = 1000
 
     /// ทำไมตอนนี้พาหน้าต่างไม่ได้ (nil = พาได้)
     static var blocker: String? {
@@ -103,14 +104,17 @@ enum SpaceMover {
         guard now.display == display.id, now.index == display.current else {
             return "หน้าต่างไม่ได้อยู่บน Desktop ที่จอปลายทางเปิดอยู่"
         }
-        guard let from = display.all.firstIndex(of: display.currentSpace),
-              let to = display.all.firstIndex(of: display.desktops[job.desk.index]) else { return "อ่านลำดับ Desktop ไม่ได้" }
-        let right = to > from
+        let origin = display.currentSpace
 
         // ยกหน้าต่างขึ้นบนสุดก่อน ไม่งั้นจุดที่จะจับอาจเป็นของหน้าต่างอื่น
-        NSRunningApplication(processIdentifier: job.window.pid)?.activate()
+        // ต้องเป็นแอปหน้าสุดจริงก่อนกด: แอป Electron (VS Code) ไม่ยอมให้ลากจากคลิกแรกบนหน้าต่างที่ยังไม่ทำงาน
+        // และ activate() จากแอปแถบเมนูอย่างเราถูกระบบเมินได้ จึงสั่งผ่าน Accessibility ด้วย
+        let app = NSRunningApplication(processIdentifier: job.window.pid)
+        app?.activate()
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(job.window.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         AXUIElementPerformAction(job.window.element, kAXRaiseAction as CFString)
-        Thread.sleep(forTimeInterval: 0.35)
+        let active = wait(1) { app?.isActive == true }
+        Thread.sleep(forTimeInterval: 0.3)
         guard let frame = job.window.frame, let grip = grip(on: job.window, frame: frame) else {
             return "หาจุดจับที่ปลอดภัยบนแถบชื่อไม่ได้"
         }
@@ -120,39 +124,84 @@ enum SpaceMover {
         Thread.sleep(forTimeInterval: 0.06)
         mouse(.leftMouseDown, grip)
         Thread.sleep(forTimeInterval: 0.12)
-        mouse(.leftMouseDragged, CGPoint(x: grip.x + nudge / 2, y: grip.y))
-        Thread.sleep(forTimeInterval: 0.05)
-        mouse(.leftMouseDragged, held)
+        for part in 1...6 {   // ลากทีละนิดแบบมือคน — แอปที่ลากหน้าต่างเอง (Electron) ไม่ตามถ้าเมาส์กระโดดทีเดียว
+            mouse(.leftMouseDragged, CGPoint(x: grip.x + nudge * CGFloat(part) / 6, y: grip.y))
+            Thread.sleep(forTimeInterval: 0.03)
+        }
         // หน้าต่างต้องขยับตามระยะที่ลาก — ไม่ตาม = จับโดนอย่างอื่น (แท็บ ปุ่ม) ปล่อยทันที ไม่กดคีย์ลัด
-        let follows = wait(0.4) { Spaces.bounds(of: job.id).map { abs($0.minX - before.minX - nudge) <= 3 } ?? false }
+        let follows = wait(0.5) {
+            Spaces.bounds(of: job.id).map { $0.minX - before.minX >= nudge / 3 && $0.minX - before.minX <= nudge + 3 } ?? false
+        }
         guard follows else {
             mouse(.leftMouseUp, held)
             let shift = Spaces.bounds(of: job.id).map { "\(Int($0.minX - before.minX)),\(Int($0.minY - before.minY))" } ?? "?"
-            return "จับแล้วหน้าต่างไม่ขยับตาม (จุด \(Int(grip.x - frame.minX)),\(Int(grip.y - frame.minY)) จากมุมหน้าต่าง · ขยับไป \(shift))"
+            return "จับแล้วหน้าต่างไม่ขยับตาม (จุด \(Int(grip.x - frame.minX)),\(Int(grip.y - frame.minY)) จากมุมหน้าต่าง · ขยับไป \(shift) · แอปอยู่หน้าสุด \(active))"
         }
-        var reached = true
-        for _ in 0..<abs(to - from) where reached { reached = step(right: right, display: display.id) }
+        // กดจนจอเปิด Desktop ปลายทาง ไม่นับจำนวนครั้งล่วงหน้า: ตอนถือหน้าต่างอยู่ ระบบข้าม Space ของแอปเต็มจอให้เอง
+        // (ทดลอง 17 ธ.ค. 69: Desktop 1 → 3 ที่มีแอปเต็มจอคั่น กดตามจำนวน Space แล้วเลยไปถึง Desktop 4)
+        let reached = scroll(display.id, to: display.desktops[job.desk.index])
         mouse(.leftMouseUp, held)
         Thread.sleep(forTimeInterval: 0.3)
         let landed = Spaces.desk(of: job.id, in: Spaces.displays()) == job.desk
         if landed { job.window.setFrame(job.frame) }
         // พาหน้าจอกลับ Desktop ที่เปิดอยู่เดิม (เมาส์ยังอยู่บนจอนี้ คีย์ลัดจึงมีผลกับจอนี้)
-        scroll(display.id, to: display.all[from])
+        scroll(display.id, to: origin)
         return landed ? nil : (reached ? "ปล่อยแล้วหน้าต่างไม่ได้อยู่ Desktop ปลายทาง" : "กดคีย์ลัดแล้วหน้าจอไม่เลื่อน Desktop")
     }
 
-    /// จุดบนแถบชื่อที่กดค้างแล้วไม่ไปโดนปุ่ม แท็บ หรือช่องพิมพ์ — ต้องเป็นของหน้าต่างนี้ และเป็นพื้นที่เปล่าตาม Accessibility
-    /// (กดเมาส์ลงแล้วยกเลิกไม่ได้ จึงเลือกก่อนกด: ตัวหน้าต่าง/แถบเครื่องมือ/ชื่อหน้าต่างก่อน แล้วค่อยกลุ่มเปล่า)
-    private static func grip(on window: AXWindow, frame: CGRect) -> CGPoint? {
-        let rank = ["Window": 0, "Toolbar": 0, "StaticText": 0, "Group": 1, "SplitGroup": 1]
+    /// บทบาทที่กดค้างได้โดยไม่เกิดอะไร (พื้นที่เปล่า / ชื่อหน้าต่าง) — นอกนั้นถือเป็นปุ่ม แท็บ หรือช่องพิมพ์
+    private static let passive: Set<String> = ["Window", "Toolbar", "StaticText", "Group", "SplitGroup", "TabGroup"]
+
+    /// จุดบนแถบชื่อที่กดค้างแล้วไม่ไปโดนปุ่ม แท็บ หรือช่องพิมพ์ (กดเมาส์ลงแล้วยกเลิกไม่ได้ จึงต้องเลือกให้ถูกก่อนกด)
+    /// ต้องผ่านสองด่าน เพราะแต่ละแอปบอกข้อมูลคนละทาง (ทดลอง 17 ธ.ค. 69):
+    /// - ไล่ดูของในแถบบนของหน้าต่าง แล้วเลี่ยงกรอบของปุ่ม/แท็บ — Edge บอกแท็บทางนี้ทางเดียว (ถามตามจุดได้แค่ "กลุ่ม")
+    /// - ถามระบบว่าใต้จุดนั้นเป็นอะไร และเป็นของหน้าต่างนี้จริง — VS Code (Electron) บอกทางนี้ หลังขอให้เปิดข้อมูลชั่วคราว
+    static func grip(on window: AXWindow, frame: CGRect) -> CGPoint? {
+        let strip = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 40)
+        var controls: [CGRect] = []
+        var informative = false   // เห็นของที่ลึกกว่าปุ่มปิด/ย่อ/ขยาย = แอปบอกโครงของแถบบนมาแล้ว
+        var visited = 0
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            visited += 1
+            guard depth <= 12, visited < 400 else { return }
+            func value(_ name: String) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+            }
+            var box = CGRect.zero
+            if let p = value(kAXPositionAttribute), let s = value(kAXSizeAttribute),
+               CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() {
+                AXValueGetValue(p as! AXValue, .cgPoint, &box.origin)
+                AXValueGetValue(s as! AXValue, .cgSize, &box.size)
+            }
+            guard depth == 0 || box.intersects(strip) else { return }
+            let role = (value(kAXRoleAttribute) as? String ?? "").replacingOccurrences(of: "AX", with: "")
+            if depth > 0, !passive.contains(role) {
+                controls.append(box)
+                if depth > 1 { informative = true }
+                return   // ของข้างในปุ่มไม่ต้องดูต่อ
+            }
+            for child in (value(kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(child, depth + 1) }
+        }
+        walk(window.element, 0)
+
+        // แอปตระกูล Electron ไม่บอกอะไรจนกว่าจะขอ (AXManualAccessibility เป็นช่องทางที่ Electron เตรียมไว้ให้) — เปิดชั่วคราว
+        let app = AXUIElementCreateApplication(window.pid)
+        let opened = !informative
+            && AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+        if opened { Thread.sleep(forTimeInterval: 0.8) }
+        defer {
+            if opened { AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanFalse) }
+        }
+
         var fallback: CGPoint?
-        for dy in [6.0, 14, 22] {
+        for dy in [14.0, 6, 22] {
             for fraction in [0.5, 0.3, 0.7, 0.15, 0.85] {
                 let point = CGPoint(x: frame.minX + frame.width * fraction, y: frame.minY + dy)
-                guard point.x > frame.minX + 84 else { continue }   // ปุ่มปิด/ย่อ/ขยาย
+                guard !controls.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) else { continue }
                 let hit = Spaces.element(at: point)
-                guard hit.window == window, let rank = rank[hit.role] else { continue }
-                if rank == 0 { return point }
+                guard hit.window == window, passive.contains(hit.role) else { continue }
+                if hit.role != "Group" { return point }   // ตัวหน้าต่าง แถบเครื่องมือ ชื่อหน้าต่าง = แน่ใจกว่ากลุ่มเปล่า
                 if fallback == nil { fallback = point }
             }
         }
@@ -178,9 +227,10 @@ enum SpaceMover {
     /// กดคีย์ลัดจนจอ `display` เปิด Space ที่ต้องการ (เมาส์ต้องอยู่บนจอนั้นแล้ว)
     @discardableResult
     private static func scroll(_ display: String, to space: Int) -> Bool {
-        while let current = Spaces.displays().first(where: { $0.id == display }),
-              let position = current.all.firstIndex(of: current.currentSpace),
-              let target = current.all.firstIndex(of: space), position != target {
+        for _ in 0..<16 {   // กันวนไม่จบ ถ้าระบบไม่ยอมหยุดที่ Space นั้น
+            guard let current = Spaces.displays().first(where: { $0.id == display }),
+                  let position = current.all.firstIndex(of: current.currentSpace),
+                  let target = current.all.firstIndex(of: space), position != target else { break }
             guard step(right: position < target, display: display) else { return false }
         }
         return Spaces.displays().first { $0.id == display }?.currentSpace == space
@@ -226,6 +276,14 @@ enum SpaceMover {
     private static func mouse(_ type: CGEventType, _ point: CGPoint) {
         let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
         event?.flags = []   // ไม่รับธงตัวดัดแปลงที่ค้างในระบบ (ดู step)
+        if type == .leftMouseDown { gesture += 1 }
+        // ให้เหมือนเหตุการณ์จากเมาส์จริง: เลขชุดเดียวกันตลอดการกดหนึ่งครั้ง แรงกด และจำนวนคลิก — ไม่ใส่ แอป Electron
+        // (VS Code) ไม่ยอมให้ลากหน้าต่าง ทั้งที่แถบชื่อปกติและ Edge ลากได้ (ทดลอง 17 ธ.ค. 69)
+        if type != .mouseMoved {
+            event?.setIntegerValueField(.mouseEventNumber, value: gesture)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.setDoubleValueField(.mouseEventPressure, value: type == .leftMouseUp ? 0 : 1)
+        }
         event?.post(tap: .cghidEventTap)
         parked = point
     }
