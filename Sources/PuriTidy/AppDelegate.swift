@@ -49,6 +49,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "puritidy" {
             switch url.host ?? "" {
+            // ทดลองย้ายหน้าต่างข้าม Desktop (ดู SpaceMover): xSwitch?dir=right · xCarry?pid=N&dir=right[&hold=0.9&nudge=6&fn=1]
+            case "xSwitch", "xCarry":
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+                let right = value("dir") != "left", fn = value("fn") == "1"
+                if url.host == "xSwitch" {
+                    SpaceMover.switchDesktop(right: right, fn: fn)
+                } else if let pid = value("pid").flatMap({ pid_t($0) }), let window = AXWindow.all(pid: pid).first {
+                    SpaceMover.carry(window, right: right, fn: fn, hold: value("hold").flatMap(Double.init) ?? 0.9,
+                                     nudge: value("nudge").flatMap(Double.init).map { CGFloat($0) } ?? 6)
+                } else {
+                    NSSound.beep()
+                }
             case "snapshot": keeper.capture("สั่งผ่าน URL")
             case "restoreAll": keeper.restore()
             // ชุดที่บันทึกไว้ ระบุด้วยชื่อ: puritidy://saveLayout?name=งาน (บันทึก/ทับ) · layout?name=งาน (เรียกคืน) · deleteLayout?name=งาน

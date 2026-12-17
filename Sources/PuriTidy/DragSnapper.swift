@@ -63,6 +63,7 @@ final class DragSnapper {
     }
 
     private func mouseDown() {
+        guard !SpaceMover.busy else { return }
         reset()
         guard AXIsProcessTrusted(), let found = AXWindow.at(Screens.mouse), let frame = found.frame else { return }
         window = found
@@ -70,6 +71,7 @@ final class DragSnapper {
     }
 
     private func mouseDragged(_ event: NSEvent) {
+        guard !SpaceMover.busy else { return }
         guard let window, let frameAtMouseDown else { return }
         let point = Screens.mouse
         guard let screen = Screens.containing(point) else { return leaveZone() }
@@ -112,6 +114,7 @@ final class DragSnapper {
     }
 
     private func mouseUp() {
+        guard !SpaceMover.busy else { return }
         let drop = pending
         let dropped = window
         let before = frameAtMouseDown

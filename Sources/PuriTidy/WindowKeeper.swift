@@ -138,7 +138,7 @@ final class WindowKeeper: NSObject {
 
     /// หน้าต่างเพิ่งถูกย้าย: จำใหม่หลังนิ่งครู่หนึ่ง (ปล่อยเมาส์เกิดทุกคลิก จึงรวบเป็นครั้งเดียว)
     private func windowsMoved(_ reason: String) {
-        guard isEnabled, !pendingRestore, !asleep, !locked else { return }
+        guard isEnabled, !pendingRestore, !asleep, !locked, !SpaceMover.busy else { return }
         moveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.capture(reason) }
         moveWork = work
