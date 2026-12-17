@@ -4,7 +4,9 @@ import CoreGraphics
 public enum TidyAction: String, CaseIterable, Codable, Sendable {
     case leftHalf, rightHalf, topHalf, bottomHalf
     case topLeft, topRight, bottomLeft, bottomRight
-    case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
+    case leftThird, centerThird, rightThird, leftTwoThirds, centerTwoThirds, rightTwoThirds
+    /// เลื่อนหน้าต่างไปช่องหนึ่งในสามถัดไป / ก่อนหน้า (ซ้าย → กลาง → ขวา → วนกลับ)
+    case nextThird, previousThird
     case maximize, center
     case nextDisplay, previousDisplay
     case restore
@@ -30,10 +32,19 @@ public enum Layout {
         case .centerThird: return Cell(x0: third, x1: 2 * third, y0: 0, y1: 1)
         case .rightThird: return Cell(x0: 2 * third, x1: 1, y0: 0, y1: 1)
         case .leftTwoThirds: return Cell(x0: 0, x1: 2 * third, y0: 0, y1: 1)
+        case .centerTwoThirds: return Cell(x0: third / 2, x1: 1 - third / 2, y0: 0, y1: 1)
         case .rightTwoThirds: return Cell(x0: third, x1: 1, y0: 0, y1: 1)
         case .maximize: return Cell(x0: 0, x1: 1, y0: 0, y1: 1)
-        case .center, .nextDisplay, .previousDisplay, .restore: return nil
+        case .center, .nextThird, .previousThird, .nextDisplay, .previousDisplay, .restore: return nil
         }
+    }
+
+    /// ช่องหนึ่งในสามที่ `.nextThird` / `.previousThird` จะพาไป — `current` = ช่องที่หน้าต่างถูกจัดไว้ล่าสุด
+    /// ยังไม่ได้อยู่ในช่องหนึ่งในสาม: ถัดไปเริ่มที่ซ้าย ก่อนหน้าเริ่มที่ขวา
+    public static func cycledThird(from current: TidyAction?, forward: Bool) -> TidyAction {
+        let order: [TidyAction] = [.leftThird, .centerThird, .rightThird]
+        guard let current, let index = order.firstIndex(of: current) else { return forward ? .leftThird : .rightThird }
+        return order[(index + (forward ? 1 : order.count - 1)) % order.count]
     }
 
     /// ช่องของ action เป็นสัดส่วน 0…1 (สำหรับวาดไอคอน) — nil ถ้า action นั้นไม่ใช่การจัดช่อง

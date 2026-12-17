@@ -42,7 +42,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("ลองใช้").font(.headline)
                 hint(.leftHalf, "ครึ่งซ้าย / ขวา", keys: [.leftHalf, .rightHalf])
-                hint(.centerThird, "แบ่งสามช่อง ซ้าย / กลาง / ขวา", keys: [.leftThird, .centerThird, .rightThird])
+                hint(.centerThird, "เลื่อนช่องหนึ่งในสาม ก่อนหน้า / ถัดไป", keys: [.previousThird, .nextThird])
                 hint(.maximize, "เต็มจอ", keys: [.maximize])
                 Text("คีย์ลัดทั้งหมดดูและแก้ได้จากไอคอน \(Image(systemName: "rectangle.split.2x1")) บนแถบเมนู")
                     .font(.callout)

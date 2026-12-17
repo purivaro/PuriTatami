@@ -120,4 +120,25 @@ final class LayoutTests: XCTestCase {
         XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: -1700, y: 500), in: lg, others: [benq], edge: 24))
         XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: 0, y: 500), in: benq, others: [], edge: 24))
     }
+
+    func testCenterTwoThirds() {
+        let area = CGRect(x: 0, y: 30, width: 1920, height: 1050)
+        XCTAssertEqual(Layout.frame(for: .centerTwoThirds, in: area), CGRect(x: 320, y: 30, width: 1280, height: 1050))
+    }
+
+    func testCycledThird() {
+        // ยังไม่ได้อยู่ในช่องหนึ่งในสาม
+        XCTAssertEqual(Layout.cycledThird(from: nil, forward: true), .leftThird)
+        XCTAssertEqual(Layout.cycledThird(from: .leftHalf, forward: true), .leftThird)
+        XCTAssertEqual(Layout.cycledThird(from: nil, forward: false), .rightThird)
+        // เดินหน้า แล้ววนกลับ
+        XCTAssertEqual(Layout.cycledThird(from: .leftThird, forward: true), .centerThird)
+        XCTAssertEqual(Layout.cycledThird(from: .centerThird, forward: true), .rightThird)
+        XCTAssertEqual(Layout.cycledThird(from: .rightThird, forward: true), .leftThird)
+        // ถอยหลัง
+        XCTAssertEqual(Layout.cycledThird(from: .rightThird, forward: false), .centerThird)
+        XCTAssertEqual(Layout.cycledThird(from: .leftThird, forward: false), .rightThird)
+        // ตัวคำสั่งเลื่อนเองไม่ใช่ช่อง
+        XCTAssertNil(Layout.frame(for: .nextThird, in: CGRect(x: 0, y: 0, width: 900, height: 600)))
+    }
 }

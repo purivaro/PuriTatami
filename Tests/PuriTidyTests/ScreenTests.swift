@@ -70,23 +70,29 @@ final class ScreenTests: XCTestCase {
         }
         XCTAssertEqual(Set(shown.keys), Set(expected.map(\.rawValue)))
         XCTAssertEqual(shown["leftHalf"], String(UnicodeScalar(NSLeftArrowFunctionKey)!))
-        XCTAssertEqual(shown["maximize"], "\r")
-        XCTAssertEqual(shown["leftThird"], "d")
-        XCTAssertEqual(shown["restore"], "\u{8}")
+        XCTAssertEqual(shown["maximize"], "f")
+        XCTAssertEqual(shown["leftThird"], "")   // ไม่มีคีย์ลัดตั้งต้น
+        XCTAssertEqual(shown["restore"], "y")
         XCTAssertEqual(menu.items.last?.title, "ออกจาก PuriTidy")
     }
 
     func testShortcutDisplayUsesEnglishKeyNames() {
-        XCTAssertEqual(Shortcut.defaults[.leftHalf]?.display, "⌃⌥←")
-        XCTAssertEqual(Shortcut.defaults[.maximize]?.display, "⌃⌥↩")
-        XCTAssertEqual(Shortcut.defaults[.leftThird]?.display, "⌃⌥D")
-        XCTAssertEqual(Shortcut.defaults[.nextDisplay]?.display, "⌃⌥⌘→")
-        XCTAssertEqual(Shortcut.defaults[.restore]?.display, "⌃⌥⌫")
+        // ชุดเดียวกับแอป Tiles
+        let want: [TidyAction: String] = [
+            .center: "⌥⌘C", .maximize: "⌥⌘F",
+            .leftHalf: "⌥⌘←", .rightHalf: "⌥⌘→", .topHalf: "⌥⌘↑", .bottomHalf: "⌥⌘↓",
+            .topLeft: "⌥⌘U", .topRight: "⌥⌘I", .bottomLeft: "⌥⌘J", .bottomRight: "⌥⌘K",
+            .nextThird: "⌃⌥→", .previousThird: "⌃⌥←",
+            .leftTwoThirds: "⌃⌘←", .rightTwoThirds: "⌃⌘→", .centerTwoThirds: "⌃⌘↑",
+            .nextDisplay: "⌃⌥⌘→", .previousDisplay: "⌃⌥⌘←", .restore: "⌥⌘Y",
+        ]
+        XCTAssertEqual(Shortcut.defaults.mapValues(\.display), want)
     }
 
     func testDefaultShortcutsAreAllDifferent() {
         let all = Array(Shortcut.defaults.values)
-        XCTAssertEqual(all.count, TidyAction.allCases.count)
+        let without = Set(TidyAction.allCases).subtracting(Shortcut.defaults.keys)
+        XCTAssertEqual(without, [.leftThird, .centerThird, .rightThird])
         for (i, a) in all.enumerated() {
             for b in all[(i + 1)...] { XCTAssertNotEqual(a, b) }
         }

@@ -83,21 +83,25 @@ struct Shortcut: Codable, Equatable {
 }
 
 extension Shortcut {
-    /// ชุดตั้งต้น: Control + Option + ปุ่ม
+    /// ชุดตั้งต้น: ปุ่มชุดเดียวกับแอป Tiles (หลวงพี่เลือก 17 ธ.ค. 69) — ⌥⌘ เป็นหลัก · ⌃⌥ เลื่อนหนึ่งในสาม · ⌃⌘ สองในสาม
+    /// หนึ่งในสาม ซ้าย/กลาง/ขวา แบบเจาะจงไม่มีปุ่มตั้งต้น (ใช้ถัดไป/ก่อนหน้าแทน) ตั้งเองได้ในหน้าตั้งค่า
     static let defaults: [TidyAction: Shortcut] = {
+        let oc = UInt32(optionKey | cmdKey)
         let co = UInt32(controlKey | optionKey)
+        let cc = UInt32(controlKey | cmdKey)
         let coc = UInt32(controlKey | optionKey | cmdKey)
-        func key(_ code: Int, _ mods: UInt32 = co) -> Shortcut { Shortcut(keyCode: UInt32(code), modifiers: mods) }
+        func key(_ code: Int, _ mods: UInt32 = oc) -> Shortcut { Shortcut(keyCode: UInt32(code), modifiers: mods) }
         return [
+            .center: key(kVK_ANSI_C), .maximize: key(kVK_ANSI_F),
             .leftHalf: key(kVK_LeftArrow), .rightHalf: key(kVK_RightArrow),
             .topHalf: key(kVK_UpArrow), .bottomHalf: key(kVK_DownArrow),
             .topLeft: key(kVK_ANSI_U), .topRight: key(kVK_ANSI_I),
             .bottomLeft: key(kVK_ANSI_J), .bottomRight: key(kVK_ANSI_K),
-            .leftThird: key(kVK_ANSI_D), .centerThird: key(kVK_ANSI_F), .rightThird: key(kVK_ANSI_G),
-            .leftTwoThirds: key(kVK_ANSI_E), .rightTwoThirds: key(kVK_ANSI_T),
-            .maximize: key(kVK_Return), .center: key(kVK_ANSI_C),
+            .nextThird: key(kVK_RightArrow, co), .previousThird: key(kVK_LeftArrow, co),
+            .leftTwoThirds: key(kVK_LeftArrow, cc), .rightTwoThirds: key(kVK_RightArrow, cc),
+            .centerTwoThirds: key(kVK_UpArrow, cc),
             .nextDisplay: key(kVK_RightArrow, coc), .previousDisplay: key(kVK_LeftArrow, coc),
-            .restore: key(kVK_Delete),
+            .restore: key(kVK_ANSI_Y),
         ]
     }()
 }

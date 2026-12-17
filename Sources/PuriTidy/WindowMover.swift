@@ -45,6 +45,9 @@ final class WindowMover {
         // สิ่งที่จำไว้ใช้ได้ต่อเมื่อหน้าต่างยังอยู่ตรงที่เราจัดไว้ครั้งก่อน (ผู้ใช้ยังไม่ได้ขยับเอง)
         let before = frameBefore ?? frame
         let remembered = memory[window].flatMap { $0.placed.isClose(to: before) ? $0 : nil }
+        // เลื่อนหนึ่งในสาม: ดูจากช่องที่จัดไว้ล่าสุด แล้วไปช่องถัดไป
+        let action = action == .nextThird || action == .previousThird
+            ? Layout.cycledThird(from: remembered?.layout, forward: action == .nextThird) : action
 
         let target: CGRect
         var layout: TidyAction? = action

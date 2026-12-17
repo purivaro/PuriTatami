@@ -16,7 +16,10 @@ extension TidyAction {
         case .centerThird: return "หนึ่งในสาม กลาง"
         case .rightThird: return "หนึ่งในสาม ขวา"
         case .leftTwoThirds: return "สองในสาม ซ้าย"
+        case .centerTwoThirds: return "สองในสาม กลาง"
         case .rightTwoThirds: return "สองในสาม ขวา"
+        case .nextThird: return "หนึ่งในสาม ถัดไป"
+        case .previousThird: return "หนึ่งในสาม ก่อนหน้า"
         case .maximize: return "เต็มจอ"
         case .center: return "กลางจอ"
         case .nextDisplay: return "ย้ายไปจอถัดไป"
@@ -31,6 +34,8 @@ extension TidyAction {
         case .nextDisplay: return Self.symbol("arrow.right.square")
         case .previousDisplay: return Self.symbol("arrow.left.square")
         case .restore: return Self.symbol("arrow.uturn.backward.square")
+        case .nextThird: return Self.symbol("arrow.right.to.line")
+        case .previousThird: return Self.symbol("arrow.left.to.line")
         default: break
         }
         let unit = Layout.unitRect(for: self) ?? CGRect(x: 0.25, y: 0.22, width: 0.5, height: 0.56)   // กลางจอ
@@ -63,7 +68,8 @@ extension TidyAction {
         ("ครึ่งจอ", [.leftHalf, .rightHalf, .topHalf, .bottomHalf]),
         ("ทั้งจอ", [.maximize, .center, .restore]),
         ("มุมจอ", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
-        ("แบ่งสาม", [.leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds]),
+        ("แบ่งสาม", [.nextThird, .previousThird, .leftTwoThirds, .centerTwoThirds, .rightTwoThirds,
+                     .leftThird, .centerThird, .rightThird]),
         ("หลายจอ", [.nextDisplay, .previousDisplay]),
     ]
 }

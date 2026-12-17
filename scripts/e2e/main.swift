@@ -28,6 +28,7 @@ let cells: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
     ("topLeft", 0, 0.5, 0, 0.5), ("topRight", 0.5, 1, 0, 0.5), ("bottomLeft", 0, 0.5, 0.5, 1),
     ("bottomRight", 0.5, 1, 0.5, 1), ("leftThird", 0, t, 0, 1), ("centerThird", t, 2 * t, 0, 1),
     ("rightThird", 2 * t, 1, 0, 1), ("leftTwoThirds", 0, 2 * t, 0, 1), ("rightTwoThirds", t, 1, 0, 1),
+    ("centerTwoThirds", t / 2, 1 - t / 2, 0, 1),
     ("maximize", 0, 1, 0, 1),
 ]
 func expected(_ name: String, in a: CGRect) -> CGRect {
@@ -66,6 +67,13 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
     let start = frame
     let home = area(of: start)
     runGrid(on: home, "จอที่หน้าต่างเปิดอยู่")
+
+    // เลื่อนหนึ่งในสาม: จากเต็มจอ → ซ้าย → กลาง → ขวา → วนกลับซ้าย · ก่อนหน้าจากซ้าย → ขวา
+    for (step, want) in [("nextThird", "leftThird"), ("nextThird", "centerThird"), ("nextThird", "rightThird"),
+                         ("nextThird", "leftThird"), ("previousThird", "rightThird"), ("previousThird", "centerThird")] {
+        send(step)
+        check("\(step) → \(want)", expected(want, in: home))
+    }
 
     send("restore")
     check("restore (กลับขนาดก่อนจัด)", start)
