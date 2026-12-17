@@ -7,7 +7,7 @@ import OSLog
 /// 1. จำแยกตาม "การจัดวางจอ" (จอเดียว / สองจอ …) ตำแหน่งตอนจอไม่ครบจึงไม่มีวันทับตำแหน่งตอนจอครบ
 /// 2. ระบุหน้าต่างด้วยตัวหน้าต่างเอง (AXUIElement) ไม่ใช่ชื่อหรือลำดับ จึงไม่สลับกันแม้ชื่อซ้ำ
 /// 3. หยุดจำตั้งแต่จอเริ่มเปลี่ยนจนจัดคืนเสร็จ และทิ้งภาพที่เพิ่งจำก่อนจอเปลี่ยนไม่กี่วินาที (อาจจำตอนกำลังรวน)
-final class WindowKeeper {
+final class WindowKeeper: NSObject {
     private struct Snapshot {
         var frames: [AXWindow: CGRect]
         var date: Date
@@ -23,7 +23,7 @@ final class WindowKeeper {
     private var generation = 0
     private var restoreWork: DispatchWorkItem?
     private var timer: Timer?
-    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var observers: [NSObjectProtocol] = []
     private var loggedFirstCapture = false
     private let queue = DispatchQueue(label: "com.purivaro.puritidy.keeper", qos: .utility)
     private let log = Logger(subsystem: "com.purivaro.puritidy", category: "keeper")
@@ -42,17 +42,24 @@ final class WindowKeeper {
 
     private func start() {
         let workspace = NSWorkspace.shared.notificationCenter
-        let distributed = DistributedNotificationCenter.default()
-        func on(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping () -> Void) {
-            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in handler() }))
+        func on(_ name: Notification.Name, _ handler: @escaping (WindowKeeper) -> Void) {
+            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                if let self { handler(self) }
+            })
         }
-        on(workspace, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.goingDark { $0.asleep = true } }
-        on(workspace, NSWorkspace.willSleepNotification) { [weak self] in self?.goingDark { $0.asleep = true } }
-        on(distributed, .init("com.apple.screenIsLocked")) { [weak self] in self?.goingDark { $0.locked = true } }
-        on(workspace, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.asleep = false; self?.displaysChanged() }
-        on(workspace, NSWorkspace.didWakeNotification) { [weak self] in self?.asleep = false; self?.displaysChanged() }
-        on(distributed, .init("com.apple.screenIsUnlocked")) { [weak self] in self?.locked = false; self?.displaysChanged() }
-        on(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.displaysChanged() }
+        on(NSWorkspace.screensDidSleepNotification) { $0.goingDark("จอพัก") { $0.asleep = true } }
+        on(NSWorkspace.willSleepNotification) { $0.goingDark("เครื่องจะหลับ") { $0.asleep = true } }
+        on(NSWorkspace.screensDidWakeNotification) { $0.asleep = false; $0.displaysChanged("จอตื่น") }
+        on(NSWorkspace.didWakeNotification) { $0.asleep = false; $0.displaysChanged("เครื่องตื่น") }
+        // แอปแถบเมนูแทบไม่เคยเป็นแอปหน้าสุด — ถ้าไม่ขอ deliverImmediately ระบบจะเก็บสัญญาณล็อกไว้ส่งทีหลัง
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(self, selector: #selector(screenLocked), name: .init("com.apple.screenIsLocked"),
+                                object: nil, suspensionBehavior: .deliverImmediately)
+        distributed.addObserver(self, selector: #selector(screenUnlocked), name: .init("com.apple.screenIsUnlocked"),
+                                object: nil, suspensionBehavior: .deliverImmediately)
+        // จอถูกถอด ต่อ ย้าย หรือเปลี่ยนจอหลัก — ใช้ของ CoreGraphics เพราะบอกทุกครั้งที่จอเปลี่ยนจริง
+        // (didChangeScreenParameters ของ AppKit ยิงตอน Dock เปลี่ยนขนาดด้วย และรวบเหตุการณ์ถอดแล้วต่อเร็ว ๆ เป็นครั้งเดียว)
+        CGDisplayRegisterReconfigurationCallback(Self.reconfigured, Unmanaged.passUnretained(self).toOpaque())
 
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.capture() }
         timer.tolerance = interval / 3   // ให้ระบบรวบไปปลุกพร้อมงานอื่นได้
@@ -62,8 +69,10 @@ final class WindowKeeper {
     }
 
     private func stop() {
-        observers.forEach { $0.0.removeObserver($0.1) }
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers.removeAll()
+        DistributedNotificationCenter.default().removeObserver(self)
+        CGDisplayRemoveReconfigurationCallback(Self.reconfigured, Unmanaged.passUnretained(self).toOpaque())
         timer?.invalidate()
         timer = nil
         restoreWork?.cancel()
@@ -71,8 +80,27 @@ final class WindowKeeper {
         pendingRestore = false
     }
 
+    private static let reconfigured: CGDisplayReconfigurationCallBack = { _, flags, info in
+        guard !flags.contains(.beginConfigurationFlag), let info else { return }
+        let keeper = Unmanaged<WindowKeeper>.fromOpaque(info).takeUnretainedValue()
+        DispatchQueue.main.async { keeper.displaysChanged("จอเปลี่ยน") }
+    }
+
+    @objc private func screenLocked() {
+        DispatchQueue.main.async { self.goingDark("ล็อกจอ") { $0.locked = true } }
+    }
+
+    @objc private func screenUnlocked() {
+        DispatchQueue.main.async {
+            self.locked = false
+            self.displaysChanged("ปลดล็อก")
+        }
+    }
+
     /// จอกำลังจะพักหรือล็อก: จำภาพสุดท้ายไว้ก่อน แล้วหยุดจำจนกว่าจะกลับมา
-    private func goingDark(_ mark: (WindowKeeper) -> Void) {
+    private func goingDark(_ event: String, _ mark: (WindowKeeper) -> Void) {
+        guard isEnabled else { return }
+        log.notice("\(event, privacy: .public) · จอ \(Self.displaySignature(), privacy: .public)")
         capture(trusted: true)
         mark(self)
     }
@@ -113,8 +141,12 @@ final class WindowKeeper {
     }
 
     /// จอเปลี่ยน (ดับ ติด ถอด ต่อ ตื่น ปลดล็อก): หยุดจำ รอให้จอนิ่ง แล้วจัดคืนตามที่จำไว้สำหรับการจัดวางจอนั้น
-    private func displaysChanged() {
+    private func displaysChanged(_ event: String) {
         guard isEnabled else { return }
+        // จอเปลี่ยนหนึ่งครั้งระบบแจ้งมาหลายรอบ (รอบละจอ) — บันทึกเฉพาะรอบแรกของชุด
+        if !pendingRestore || event != "จอเปลี่ยน" {
+            log.notice("\(event, privacy: .public) · จอ \(Self.displaySignature(), privacy: .public) · พัก \(self.asleep) ล็อก \(self.locked)")
+        }
         pendingRestore = true
         generation += 1
         // ภาพที่จำก่อนหน้านี้ไม่กี่วินาทีอาจจำตอนระบบเริ่มย้ายหน้าต่างไปแล้ว — ถอยไปใช้ภาพก่อนหน้า

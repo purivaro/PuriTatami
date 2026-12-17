@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             })
         }
         drag.isEnabled = settings.dragEnabled && !settings.paused
-        keeper.isEnabled = settings.keepWindows
+        keeper.isEnabled = settings.keepWindows && !settings.paused
         statusMenu?.refreshIcon()
     }
 }
