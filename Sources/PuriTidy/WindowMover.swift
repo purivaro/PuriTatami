@@ -80,7 +80,7 @@ final class WindowMover {
         window.setFrame(target)
         let placed = window.frame ?? target
         memory[window] = Memory(original: remembered?.original ?? before, placed: placed, layout: layout)
-        log.debug("\(action.rawValue, privacy: .public) target=\(target.debugDescription, privacy: .public) got=\(placed.debugDescription, privacy: .public)")
+        log.notice("\(frameBefore == nil ? "" : "ลาก→", privacy: .public)\(action.rawValue, privacy: .public) target=\(target.debugDescription, privacy: .public) got=\(placed.debugDescription, privacy: .public)")
 
         // ย้ายข้ามจอ: แอปปลายทางยังบีบขนาดตามจอเดิมอยู่ชั่วครู่ ผลรอบแรกจึงเตี้ย/แคบกว่าที่ขอ → จัดซ้ำอีกรอบเดียว
         // (ข้ามถ้าระหว่างรอมีการจัดครั้งใหม่เข้ามา)
@@ -90,7 +90,7 @@ final class WindowMover {
                 window.setFrame(target)
                 let retried = window.frame ?? target
                 self.memory[window]?.placed = retried
-                self.log.debug("retry got=\(retried.debugDescription, privacy: .public)")
+                self.log.notice("retry got=\(retried.debugDescription, privacy: .public)")
             }
         }
         return true
