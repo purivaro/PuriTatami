@@ -16,11 +16,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func refreshIcon() {
-        let image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "PuriTidy")
+        let image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Puri Tatami")
         image?.isTemplate = true
         item.button?.image = image
         item.button?.appearsDisabled = Settings.shared.paused
-        item.button?.toolTip = Settings.shared.paused ? "PuriTidy (หยุดชั่วคราว)" : "PuriTidy"
+        item.button?.toolTip = Settings.shared.paused ? "Puri Tatami (หยุดชั่วคราว)" : "Puri Tatami"
     }
 
     // สร้างใหม่ทุกครั้งที่เปิด — คีย์ลัด จำนวนจอ และสถานะสิทธิ์ เปลี่ยนได้ตลอด
@@ -75,7 +75,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         pause.state = Settings.shared.paused ? .on : .off
         menu.addItem(.separator())
         add(to: menu, "ตั้งค่า…", #selector(showSettings), key: ",")
-        add(to: menu, "ออกจาก PuriTidy", #selector(quit), key: "q")
+        add(to: menu, "ออกจาก Puri Tatami", #selector(quit), key: "q")
     }
 
     private func actionItem(_ action: TidyAction) -> NSMenuItem {

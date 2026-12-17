@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
-@testable import PuriTidy
+@testable import PuriTatami
 import TidyCore
 
 /// วาดหน้าจอของแอปลงไฟล์ PNG เพื่อเปิดดูการจัดวางและข้อความ (ไม่ต้องใช้สิทธิ์ Screen Recording)
@@ -77,7 +77,7 @@ final class ScreenTests: XCTestCase {
                   frame: CGRect(x: 0, y: 30, width: 1147, height: 1320), screen: screen, screenIndex: 0)
         }
         store.items = [
-            SavedLayout(name: "เขียนโค้ด", windows: [window("Xcode", "PuriTidy"), window("Terminal", "zsh"),
+            SavedLayout(name: "เขียนโค้ด", windows: [window("Xcode", "Puri Tatami"), window("Terminal", "zsh"),
                                                     window("Safari", "Docs"), window("Safari", "GitHub")]),
             SavedLayout(name: "ประชุมออนไลน์", windows: [window("Zoom", "Meeting"), window("Notes", "บันทึกประชุม")]),
             SavedLayout(name: "", windows: [window("Finder", "Dev"), window("Preview", "a.pdf"), window("Mail", "Inbox"),
@@ -111,7 +111,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(shown["maximize"], "f")
         XCTAssertEqual(shown["leftThird"], "")   // ไม่มีคีย์ลัดตั้งต้น
         XCTAssertEqual(shown["restore"], "y")
-        XCTAssertEqual(menu.items.last?.title, "ออกจาก PuriTidy")
+        XCTAssertEqual(menu.items.last?.title, "ออกจาก Puri Tatami")
     }
 
     func testShortcutDisplayUsesEnglishKeyNames() {

@@ -141,7 +141,7 @@ struct GeneralTab: View {
     var body: some View {
         Form {
             Section {
-                Toggle("เปิด PuriTidy เมื่อเข้าสู่ระบบ", isOn: Binding(
+                Toggle("เปิด Puri Tatami เมื่อเข้าสู่ระบบ", isOn: Binding(
                     get: { launchAtLogin },
                     set: { on in
                         launchError = LaunchAtLogin.set(on)
@@ -162,7 +162,7 @@ struct GeneralTab: View {
                 }
                 Toggle(isOn: $settings.keepDesktops) {
                     Text("พากลับ Desktop เดิมด้วย")
-                    Text("ถ้าหน้าต่างถูกย้ายมากองรวมกันบน Desktop เดียว PuriTidy จะจับแถบชื่อแล้วพากลับทีละบาน ระหว่างนั้นหน้าจอสลับ Desktop และเมาส์ถูกใช้ครู่หนึ่ง ขยับเมาส์เพื่อหยุดได้")
+                    Text("ถ้าหน้าต่างถูกย้ายมากองรวมกันบน Desktop เดียว Puri Tatami จะจับแถบชื่อแล้วพากลับทีละบาน ระหว่างนั้นหน้าจอสลับ Desktop และเมาส์ถูกใช้ครู่หนึ่ง ขยับเมาส์เพื่อหยุดได้")
                 }
                 .disabled(!settings.keepWindows)
                 if settings.keepWindows, settings.keepDesktops, !Spaces.arrowShortcutsEnabled {
@@ -191,13 +191,13 @@ struct GeneralTab: View {
                 StatusRow(ok: status.accessibilityGranted,
                           title: "สิทธิ์ควบคุมหน้าต่าง (Accessibility)",
                           okText: "ได้รับแล้ว",
-                          problemText: "ยังไม่ได้รับ — PuriTidy จัดหน้าต่างไม่ได้",
+                          problemText: "ยังไม่ได้รับ — Puri Tatami จัดหน้าต่างไม่ได้",
                           button: "เปิดการตั้งค่า") { status.requestAccessibility() }
                 if settings.dragEnabled {
                     StatusRow(ok: !status.systemEdgeTilingOn,
                               title: "การลากชนขอบจอของ macOS เอง",
-                              okText: "ปิดแล้ว ไม่แย่งกับ PuriTidy",
-                              problemText: "ยังเปิดอยู่ — จะจัดหน้าต่างซ้อนกับ PuriTidy",
+                              okText: "ปิดแล้ว ไม่แย่งกับ Puri Tatami",
+                              problemText: "ยังเปิดอยู่ — จะจัดหน้าต่างซ้อนกับ Puri Tatami",
                               button: "เปิด Desktop & Dock") { status.openDesktopAndDockSettings() }
                     if status.systemEdgeTilingOn {
                         Text("ในหัวข้อ Windows ให้ปิด “Drag windows to screen edges to tile” และ “Drag windows to menu bar to fill screen”")
@@ -367,7 +367,7 @@ struct IgnoredTab: View {
                 ContentUnavailableView {
                     Label("ยังไม่มีแอปที่ยกเว้น", systemImage: "app.dashed")
                 } description: {
-                    Text("PuriTidy จะไม่จัดหน้าต่างของแอปที่เพิ่มไว้ที่นี่\nคีย์ลัดจะส่งต่อให้แอปนั้นใช้เองตามปกติ")
+                    Text("Puri Tatami จะไม่จัดหน้าต่างของแอปที่เพิ่มไว้ที่นี่\nคีย์ลัดจะส่งต่อให้แอปนั้นใช้เองตามปกติ")
                 }
                 .frame(maxHeight: .infinity)
             } else {
@@ -377,7 +377,7 @@ struct IgnoredTab: View {
                             row(id)
                         }
                     } footer: {
-                        Text("PuriTidy จะไม่จัดหน้าต่างของแอปเหล่านี้ และคีย์ลัดจะส่งต่อให้แอปนั้นใช้เองตามปกติ")
+                        Text("Puri Tatami จะไม่จัดหน้าต่างของแอปเหล่านี้ และคีย์ลัดจะส่งต่อให้แอปนั้นใช้เองตามปกติ")
                     }
                 }
                 .formStyle(.grouped)

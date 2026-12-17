@@ -16,7 +16,7 @@ final class Settings: ObservableObject {
     @Published var keepWindows: Bool { didSet { store.set(keepWindows, forKey: "keepWindows") } }
     /// ตอนจัดคืน พาหน้าต่างที่ถูกย้ายไปกอง Desktop เดียวกลับ Desktop เดิมด้วย (ใช้เมาส์และสลับหน้าจอครู่หนึ่ง)
     @Published var keepDesktops: Bool { didSet { store.set(keepDesktops, forKey: "keepDesktops") } }
-    /// bundle id ของแอปที่ PuriTidy ไม่แตะ
+    /// bundle id ของแอปที่ Puri Tatami ไม่แตะ
     @Published var ignored: [String] { didSet { store.set(ignored, forKey: "ignored") } }
     /// action ที่ไม่มีในนี้ = ไม่ได้ตั้งคีย์ลัด
     @Published var shortcuts: [TidyAction: Shortcut] { didSet { saveShortcuts() } }
@@ -92,7 +92,7 @@ final class SystemStatus: ObservableObject {
         return on("EnableTilingByEdgeDrag") || on("EnableTopTilingByEdgeDrag")
     }
 
-    /// ขึ้นกล่องขอสิทธิ์ของระบบ (ทำให้ PuriTidy ไปอยู่ในรายการ) แล้วเปิดหน้า Accessibility
+    /// ขึ้นกล่องขอสิทธิ์ของระบบ (ทำให้ Puri Tatami ไปอยู่ในรายการ) แล้วเปิดหน้า Accessibility
     func requestAccessibility() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)

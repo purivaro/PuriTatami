@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// สิ่งที่ PuriTidy ทำกับหน้าต่างได้ — ชื่อ case ใช้เป็นคีย์เก็บค่าตั้งและใน URL `puritidy://<ชื่อ>`
+/// สิ่งที่ Puri Tatami ทำกับหน้าต่างได้ — ชื่อ case ใช้เป็นคีย์เก็บค่าตั้งและใน URL `puritidy://<ชื่อ>`
 public enum TidyAction: String, CaseIterable, Codable, Sendable {
     case leftHalf, rightHalf, topHalf, bottomHalf
     case topLeft, topRight, bottomLeft, bottomRight

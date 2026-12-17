@@ -1,5 +1,5 @@
-// ทดสอบกับแอปจริงที่เปิดอยู่: เปิดหน้าต่างของตัวเอง สั่ง PuriTidy ผ่าน puritidy://<action> แล้วอ่านกรอบกลับมาเทียบ
-// รันผ่าน scripts/e2e.sh — PuriTidy ต้องเปิดอยู่และได้สิทธิ์ Accessibility แล้ว
+// ทดสอบกับแอปจริงที่เปิดอยู่: เปิดหน้าต่างของตัวเอง สั่ง Puri Tatami ผ่าน puritatami://<action> แล้วอ่านกรอบกลับมาเทียบ
+// รันผ่าน scripts/e2e.sh — Puri Tatami ต้องเปิดอยู่และได้สิทธิ์ Accessibility แล้ว
 // ค่าคาดหวังคำนวณแยกจากโค้ดของแอป (จาก NSScreen ตรง ๆ) เพื่อจับความผิดทั้งเส้นทาง รวมการแปลงพิกัดและการคุยกับระบบ
 import AppKit
 
@@ -8,7 +8,7 @@ app.setActivationPolicy(.regular)
 func makeWindow(_ rect: NSRect) -> NSWindow {
     let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .resizable], backing: .buffered,
                           defer: false)
-    window.title = "PuriTidy Test"
+    window.title = "Puri Tatami Test"
     window.isReleasedWhenClosed = false
     window.makeKeyAndOrderFront(nil)
     return window
@@ -49,10 +49,10 @@ var failures = 0
 func send(_ action: String, wait: TimeInterval = 0.5) {
     let config = NSWorkspace.OpenConfiguration()
     config.activates = false
-    // ระบุ pid ของตัวเองเสมอ: ถ้าไม่ระบุ PuriTidy จะจัด "หน้าต่างที่ใช้งานอยู่" ซึ่งอาจเป็นของผู้ใช้ที่กำลังทำงาน
+    // ระบุ pid ของตัวเองเสมอ: ถ้าไม่ระบุ Puri Tatami จะจัด "หน้าต่างที่ใช้งานอยู่" ซึ่งอาจเป็นของผู้ใช้ที่กำลังทำงาน
     let query = action.contains("?") || ["snapshot", "restoreAll"].contains(action)
         ? "" : "?pid=\(ProcessInfo.processInfo.processIdentifier)"
-    NSWorkspace.shared.open(URL(string: "puritidy://\(action)\(query)")!, configuration: config)
+    NSWorkspace.shared.open(URL(string: "puritatami://\(action)\(query)")!, configuration: config)
     RunLoop.main.run(until: Date().addingTimeInterval(wait))
 }
 func check(_ label: String, _ want: CGRect) {
@@ -142,7 +142,7 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
     send("layout?name=\(layout)", wait: 1.5)
     check("เรียกคืนชุดกับหน้าต่างบานใหม่ชื่อเดิม", start)
 
-    // ปิด PuriTidy แล้วเปิดใหม่: ชุดที่บันทึกไว้ต้องยังอยู่และเรียกคืนได้
+    // ปิด Puri Tatami แล้วเปิดใหม่: ชุดที่บันทึกไว้ต้องยังอยู่และเรียกคืนได้
     if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.purivaro.puritidy").first,
        let url = running.bundleURL {
         window.setFrame(window.frame.offsetBy(dx: 90, dy: 40).insetBy(dx: 30, dy: 20), display: true)
@@ -153,7 +153,7 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
         NSWorkspace.shared.openApplication(at: url, configuration: config)
         RunLoop.main.run(until: Date().addingTimeInterval(3.5))
         send("layout?name=\(layout)", wait: 1.5)
-        check("เรียกคืนชุดหลังปิด PuriTidy แล้วเปิดใหม่", start)
+        check("เรียกคืนชุดหลังปิด Puri Tatami แล้วเปิดใหม่", start)
     }
     send("deleteLayout?name=\(layout)", wait: 0.6)
     print(failures == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน \(failures) ข้อ")

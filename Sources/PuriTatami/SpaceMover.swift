@@ -65,7 +65,7 @@ enum SpaceMover {
         parked = home
         DispatchQueue.main.sync {
             busy = true
-            Notice.show("PuriTidy กำลังพาหน้าต่างกลับ Desktop เดิม · ขยับเมาส์เพื่อหยุด")
+            Notice.show("Puri Tatami กำลังพาหน้าต่างกลับ Desktop เดิม · ขยับเมาส์เพื่อหยุด")
         }
         var moved = 0
         var left: [Job] = []
@@ -359,7 +359,7 @@ enum SpaceMover {
     }
 }
 
-/// ป้ายบอกสั้น ๆ กลางล่างของจอหลัก ระหว่างที่ PuriTidy ใช้เมาส์เอง — เห็นได้ทุก Desktop
+/// ป้ายบอกสั้น ๆ กลางล่างของจอหลัก ระหว่างที่ Puri Tatami ใช้เมาส์เอง — เห็นได้ทุก Desktop
 /// (วางไว้ล่างจอ เพราะแถบชื่อหน้าต่างที่เราต้องจับแทบไม่เคยอยู่ตรงนั้น)
 enum Notice {
     private static var window: NSWindow?
