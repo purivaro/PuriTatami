@@ -169,3 +169,7 @@ scripts/e2e-desktops.sh [x y]                                      # พาห�
 | `StatusMenu.swift` · `SettingsView.swift` · `OnboardingView.swift` | หน้าตา |
 | `Settings.swift` | ค่าตั้ง (UserDefaults `com.purivaro.puritidy`) · สถานะสิทธิ์ · เปิดเมื่อเข้าสู่ระบบ |
 | `scripts/make-icon.swift` | วาดไอคอนแอป → `Resources/AppIcon.icns` |
+
+## สัญญาอนุญาต
+
+[MIT](LICENSE) — นำไปใช้ แก้ไข และแจกจ่ายต่อได้ โดยคงข้อความลิขสิทธิ์ไว้
