@@ -100,4 +100,24 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(Layout.dragAction(at: CGPoint(x: -1720, y: 1225), in: screen), .centerThird)
         XCTAssertNil(Layout.dragAction(at: CGPoint(x: -1720, y: 400), in: screen))
     }
+
+    // จอจริง: จอกว้างอยู่ทางซ้ายของจอหลัก สูงกว่าทั้งด้านบนและด้านล่าง
+    func testSharedEdgeBetweenTwoDisplays() {
+        let benq = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let lg = CGRect(x: -3440, y: -214, width: 3440, height: 1440)
+
+        // ขอบซ้ายของจอหลักต่อกับจอกว้างตลอดแนว
+        XCTAssertTrue(Layout.touchesSharedEdge(at: CGPoint(x: 3, y: 500), in: benq, others: [lg], edge: 24))
+        // ขอบขวา ขอบบน ขอบล่าง ของจอหลักไม่ต่อกับจอไหน
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: 1919, y: 500), in: benq, others: [lg], edge: 24))
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: 900, y: 0), in: benq, others: [lg], edge: 24))
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: 900, y: 1079), in: benq, others: [lg], edge: 24))
+        // ขอบขวาของจอกว้าง: ต่อกับจอหลักเฉพาะช่วงความสูงที่ซ้อนกัน
+        XCTAssertTrue(Layout.touchesSharedEdge(at: CGPoint(x: -2, y: 500), in: lg, others: [benq], edge: 24))
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: -2, y: -100), in: lg, others: [benq], edge: 24))
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: -2, y: 1150), in: lg, others: [benq], edge: 24))
+        // กลางจอ และจอเดี่ยว
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: -1700, y: 500), in: lg, others: [benq], edge: 24))
+        XCTAssertFalse(Layout.touchesSharedEdge(at: CGPoint(x: 0, y: 500), in: benq, others: [], edge: 24))
+    }
 }

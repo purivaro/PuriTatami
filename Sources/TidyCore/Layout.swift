@@ -72,6 +72,18 @@ public enum Layout {
         return CGRect(x: min(max(x, to.minX), to.maxX - w), y: min(max(y, to.minY), to.maxY - h), width: w, height: h)
     }
 
+    /// ขอบที่เมาส์ชิดอยู่ (ภายใน `edge`) ต่อกับอีกจอหรือไม่ — ขอบแบบนี้เมาส์ลากข้ามไปได้
+    /// จึงต้องแยกให้ออกว่าผู้ใช้ "ตั้งใจหยุดที่ขอบ" หรือแค่ "ลากผ่านไปอีกจอ"
+    public static func touchesSharedEdge(at point: CGPoint, in screen: CGRect, others: [CGRect],
+                                         edge: CGFloat) -> Bool {
+        var probes: [CGPoint] = []   // จุดที่อยู่เลยขอบออกไปนิดเดียว
+        if point.x <= screen.minX + edge { probes.append(CGPoint(x: screen.minX - 1, y: point.y)) }
+        if point.x >= screen.maxX - 1 - edge { probes.append(CGPoint(x: screen.maxX, y: point.y)) }
+        if point.y <= screen.minY + edge { probes.append(CGPoint(x: point.x, y: screen.minY - 1)) }
+        if point.y >= screen.maxY - 1 - edge { probes.append(CGPoint(x: point.x, y: screen.maxY)) }
+        return probes.contains { probe in others.contains { $0.contains(probe) } }
+    }
+
     /// ลากหน้าต่างแล้วเมาส์อยู่ที่ `point` ของจอ `screen` (กรอบเต็มจอ) ควรจัดแบบไหน — nil ถ้าไม่ได้อยู่ชิดขอบ
     /// ขอบซ้าย/ขวา = ครึ่งจอ · มุม = หนึ่งในสี่ · ขอบบน = เต็มจอ · ขอบล่าง = หนึ่งในสาม ตามตำแหน่งซ้าย/กลาง/ขวา
     public static func dragAction(at point: CGPoint, in screen: CGRect,

@@ -25,9 +25,11 @@ final class WindowMover {
         }
     }
 
-    /// จัดหน้าต่าง — ไม่ระบุ `window` = หน้าต่างที่ใช้งานอยู่ · ระบุ `screen` = บังคับจอปลายทาง (ตอนลากไปปล่อยอีกจอ)
+    /// จัดหน้าต่าง — ไม่ระบุ `window` = หน้าต่างที่ใช้งานอยู่
+    /// ตอนลากไปปล่อย: `screen` = จอที่ปล่อย · `frameBefore` = กรอบก่อนเริ่มลาก (ใช้เป็น "ขนาดเดิม" แทนกรอบตอนปล่อย)
     @discardableResult
-    func perform(_ action: TidyAction, on window: AXWindow? = nil, screen: Screens.Info? = nil) -> Bool {
+    func perform(_ action: TidyAction, on window: AXWindow? = nil, screen: Screens.Info? = nil,
+                 frameBefore: CGRect? = nil) -> Bool {
         guard AXIsProcessTrusted() else {
             onPermissionNeeded()
             return false
@@ -41,7 +43,8 @@ final class WindowMover {
         }
         let gap = CGFloat(Settings.shared.gap)
         // สิ่งที่จำไว้ใช้ได้ต่อเมื่อหน้าต่างยังอยู่ตรงที่เราจัดไว้ครั้งก่อน (ผู้ใช้ยังไม่ได้ขยับเอง)
-        let remembered = memory[window].flatMap { $0.placed.isClose(to: frame) ? $0 : nil }
+        let before = frameBefore ?? frame
+        let remembered = memory[window].flatMap { $0.placed.isClose(to: before) ? $0 : nil }
 
         let target: CGRect
         var layout: TidyAction? = action
@@ -76,7 +79,7 @@ final class WindowMover {
 
         window.setFrame(target)
         let placed = window.frame ?? target
-        memory[window] = Memory(original: remembered?.original ?? frame, placed: placed, layout: layout)
+        memory[window] = Memory(original: remembered?.original ?? before, placed: placed, layout: layout)
         log.debug("\(action.rawValue, privacy: .public) target=\(target.debugDescription, privacy: .public) got=\(placed.debugDescription, privacy: .public)")
 
         // ย้ายข้ามจอ: แอปปลายทางยังบีบขนาดตามจอเดิมอยู่ชั่วครู่ ผลรอบแรกจึงเตี้ย/แคบกว่าที่ขอ → จัดซ้ำอีกรอบเดียว

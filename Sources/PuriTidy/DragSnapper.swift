@@ -19,7 +19,16 @@ final class DragSnapper {
     private var frameAtMouseDown: CGRect?
     private var isMovingWindow = false
     private var lastMoveCheck: TimeInterval = 0
+    /// โซนที่เมาส์อยู่ตอนนี้
+    private var zone: (action: TidyAction, screen: Screens.Info)?
+    /// โซนที่โชว์เงาแล้ว = ปล่อยเมาส์ตอนนี้จะจัดตามนี้
     private var pending: (action: TidyAction, screen: Screens.Info)?
+    private var linger: DispatchWorkItem?
+
+    /// ขอบที่ต่อกับอีกจอ: โซนกว้างขึ้นให้หยุดเมาส์ได้ง่าย แต่ต้องค้างไว้ครู่หนึ่งก่อนเงาจะขึ้น
+    /// (ลากผ่านไปอีกจอเฉย ๆ จะไม่มีเงาแวบ และปล่อยใกล้รอยต่อไม่ถูกจัดโดยไม่ตั้งใจ)
+    private let sharedEdgeWidth: CGFloat = 24
+    private let sharedEdgeDelay: TimeInterval = 0.3
 
     init(mover: WindowMover) { self.mover = mover }
 
@@ -42,6 +51,13 @@ final class DragSnapper {
         window = nil
         frameAtMouseDown = nil
         isMovingWindow = false
+        leaveZone()
+    }
+
+    private func leaveZone() {
+        linger?.cancel()
+        linger = nil
+        zone = nil
         pending = nil
         overlay.hide()
     }
@@ -56,12 +72,12 @@ final class DragSnapper {
     private func mouseDragged(_ event: NSEvent) {
         guard let window, let frameAtMouseDown else { return }
         let point = Screens.mouse
-        guard let screen = Screens.containing(point),
-              let action = Layout.dragAction(at: point, in: screen.frame) else {
-            pending = nil
-            overlay.hide()
-            return
-        }
+        guard let screen = Screens.containing(point) else { return leaveZone() }
+        let others = Screens.all.map(\.frame).filter { $0 != screen.frame }
+        let shared = Layout.touchesSharedEdge(at: point, in: screen.frame, others: others, edge: sharedEdgeWidth)
+        guard let action = shared
+            ? Layout.dragAction(at: point, in: screen.frame, edge: sharedEdgeWidth)
+            : Layout.dragAction(at: point, in: screen.frame) else { return leaveZone() }
 
         // เมาส์ชิดขอบแล้ว แต่ต้องแน่ใจก่อนว่ากำลัง "ย้ายหน้าต่าง" จริง (ไม่ใช่ลากเลือกข้อความ หรือลากขอบเพื่อปรับขนาด):
         // ตำแหน่งเปลี่ยนแต่ขนาดเท่าเดิม — ถามแอปเฉพาะตอนเมาส์อยู่ชิดขอบ และไม่ถี่กว่า 20 ครั้ง/วินาที
@@ -75,23 +91,35 @@ final class DragSnapper {
             isMovingWindow = true
         }
 
+        if let zone, zone.action == action, zone.screen == screen { return }   // ยังอยู่โซนเดิม
         guard let target = Layout.frame(for: action, in: screen.visible, gap: CGFloat(Settings.shared.gap)) else {
-            return
+            return leaveZone()
         }
-        if pending?.action != action || pending?.screen != screen {
-            pending = (action, screen)
-            overlay.show(at: Screens.flip(target))
+        linger?.cancel()
+        zone = (action, screen)
+        let commit = DispatchWorkItem { [weak self] in
+            self?.pending = (action, screen)
+            self?.overlay.show(at: Screens.flip(target))
+        }
+        if shared {
+            pending = nil
+            overlay.hide()
+            linger = commit
+            DispatchQueue.main.asyncAfter(deadline: .now() + sharedEdgeDelay, execute: commit)
+        } else {
+            commit.perform()
         }
     }
 
     private func mouseUp() {
         let drop = pending
         let dropped = window
+        let before = frameAtMouseDown
         reset()
         guard let drop, let dropped else { return }
         // รอให้ระบบจบการลากของมันก่อน ไม่งั้นตำแหน่งที่เราตั้งจะถูกทับด้วยตำแหน่งตอนปล่อยเมาส์
         DispatchQueue.main.async { [mover] in
-            mover.perform(drop.action, on: dropped, screen: drop.screen)
+            mover.perform(drop.action, on: dropped, screen: drop.screen, frameBefore: before)
         }
     }
 }
