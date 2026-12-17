@@ -28,6 +28,7 @@ struct AXWindow: Hashable {
     var title: String { Self.copy(element, kAXTitleAttribute) as? String ?? "" }
 
     var isFullscreen: Bool { (Self.copy(element, "AXFullScreen") as? Bool) == true }
+    var isMinimized: Bool { (Self.copy(element, kAXMinimizedAttribute) as? Bool) == true }
 
     var isResizable: Bool {
         var settable = DarwinBoolean(false)

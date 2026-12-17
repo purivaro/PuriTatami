@@ -30,6 +30,10 @@ final class WindowKeeper: NSObject {
     private var pendingRestore = false
     /// หน้าต่างที่ควรพากลับ Desktop เดิมแต่ยังไม่ได้พา (ผู้ใช้ขยับเมาส์ / หาจุดจับไม่ได้) — สั่งพาอีกรอบได้จากเมนู
     private var unreturned: [SpaceMover.Job] = []
+    /// หน้าต่างที่ Accessibility เคยแสดงเป็นหน้าต่างปกติ (เติมทุกครั้งที่จำ) — ใช้กรองรายการของระบบ ซึ่งมีแผงลอย
+    /// หน้าต่างซ่อน และหน้าต่าง 1×1 ของแอปปนอยู่ (17 ธ.ค. 69: Edge 5 บาน Finder 4 บาน ที่ Accessibility ไม่เคยแสดง)
+    /// ต้องจำแยก เพราะหน้าต่างที่อยู่ Desktop ที่ไม่ได้เปิด Accessibility ไม่ตอบเลย จึงหลุดจาก `frames` ของภาพที่จำ
+    private var confirmed: Set<CGWindowID> = []
     private var generation = 0
     private var restoreWork: DispatchWorkItem?
     private var moveWork: DispatchWorkItem?
@@ -173,6 +177,7 @@ final class WindowKeeper: NSObject {
                 if let frame = window.frame, !window.isFullscreen { frames[window] = frame }
             }
             let places = Spaces.places(pids: Set(pids))
+            let listed = Set(frames.keys.compactMap { Spaces.windowID($0) })
             // จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
             let stable = Self.displaySignature() == signature
             DispatchQueue.main.async {
@@ -181,6 +186,7 @@ final class WindowKeeper: NSObject {
                 // มีการจัดคืนเริ่มหลังเราเริ่มอ่าน (generation เปลี่ยน) = ที่อ่านมาอาจเป็นตำแหน่งก่อนจัดคืน ทิ้ง
                 guard let self, self.isEnabled, stable, !frames.isEmpty, generation == self.generation,
                       !self.pendingRestore, !self.asleep, !self.locked else { return }
+                self.confirmed = self.confirmed.union(listed).intersection(places.keys)   // ตัดบานที่ปิดไปแล้ว
                 let now = Date()
                 var list = self.snapshots[signature] ?? []
                 list.append(Snapshot(frames: frames, places: places, date: now))
@@ -242,6 +248,7 @@ final class WindowKeeper: NSObject {
         }
         // ตอนจอยังพักหรือล็อกอยู่ ห้ามส่งเมาส์/คีย์ (จะไปกดบนหน้าล็อก) — รอบจัดคืนหลังปลดล็อกจะพาเอง
         let carry = Settings.shared.keepDesktops && !asleep && !locked
+        let confirmed = confirmed
         queue.async { [weak self] in
             func pass() -> [String] {
                 var moved: [String] = []
@@ -258,7 +265,7 @@ final class WindowKeeper: NSObject {
                 Thread.sleep(forTimeInterval: 0.5)
                 _ = pass()
             }
-            let jobs = carry ? Self.misplaced(snapshot) : []
+            let jobs = carry ? Self.misplaced(snapshot, confirmed: confirmed) : []
             let brought = SpaceMover.bring(jobs) {
                 DispatchQueue.main.sync { self.map { $0.asleep || $0.locked || $0.generation != generation } ?? true }
             }
@@ -276,7 +283,7 @@ final class WindowKeeper: NSObject {
     }
 
     /// หน้าต่างที่ตอนนี้ไม่ได้อยู่ Desktop ที่จำไว้ (เช่นถูกระบบย้ายมากองรวมตอนจอหาย) และยังเอื้อมถึงผ่าน Accessibility
-    private static func misplaced(_ snapshot: Snapshot) -> [SpaceMover.Job] {
+    private static func misplaced(_ snapshot: Snapshot, confirmed: Set<CGWindowID>) -> [SpaceMover.Job] {
         let displays = Spaces.displays()
         var known: [CGWindowID: AXWindow] = [:]
         for window in snapshot.frames.keys {
@@ -285,11 +292,13 @@ final class WindowKeeper: NSObject {
         var jobs: [SpaceMover.Job] = []
         for (id, place) in snapshot.places.sorted(by: { $0.key < $1.key }) {
             guard let now = Spaces.desk(of: id, in: displays), now != place.desk else { continue }
-            // หาไม่เจอ = กองอยู่บน Desktop ที่ไม่ได้เปิด — ตัวพาจะหาอีกทีหลังเลื่อนจอไปถึง
+            // มองเห็นตอนนี้ = พาได้เลย · มองไม่เห็น (กองอยู่บน Desktop ที่ไม่ได้เปิด) = พาเฉพาะบานที่เคยยืนยันว่าเป็นหน้าต่างปกติ
+            // ตัวพาจะหาตัวหน้าต่างอีกทีหลังเลื่อนจอไปถึง — ไม่กรอง จะสลับ Desktop ไปหาแผงลอย/หน้าต่างซ่อนเปล่า ๆ
             let window = known[id] ?? AXWindow.all(pid: place.pid, timeout: 1).first(where: { Spaces.windowID($0) == id })
+            guard window.map({ !$0.isMinimized }) ?? confirmed.contains(id) else { continue }
             // อยู่ผิดจอด้วย: ตั้งตำแหน่งก่อน ให้ไปอยู่จอที่ถูก แล้วค่อยพาข้าม
             if now.display != place.desk.display { window?.setFrame(place.frame) }
-            jobs.append(SpaceMover.Job(pid: place.pid, window: window, id: id, desk: place.desk, frame: place.frame))
+            jobs.append(SpaceMover.Job(pid: place.pid, window: window, id: id, desk: place.desk))
         }
         return jobs
     }
@@ -314,15 +323,11 @@ final class WindowKeeper: NSObject {
     func send(pid: pid_t, toDesktop desktop: Int) {
         // ไม่มีหน้าต่างบน Desktop ที่เปิดอยู่ = ใช้บานใหญ่สุดของแอปจากรายการของระบบ (ตัวพาจะเลื่อนจอไปหาเอง)
         let window = AXWindow.all(pid: pid).first
-        let seen = window.flatMap { window in Spaces.windowID(window).flatMap { id in window.frame.map { (id, $0) } } }
         let listed = Spaces.places(pids: [pid])
-            .max { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }
-            .map { ($0.key, $0.value.frame) }
-        guard let (id, frame) = seen ?? listed, let now = Spaces.desk(of: id, in: Spaces.displays()), desktop >= 1 else {
-            return NSSound.beep()
-        }
-        run([SpaceMover.Job(pid: pid, window: window, id: id, desk: Desk(display: now.display, index: desktop - 1),
-                            frame: frame)]) { _ in }
+            .max { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }?.key
+        guard let id = window.flatMap({ Spaces.windowID($0) }) ?? listed,
+              let now = Spaces.desk(of: id, in: Spaces.displays()), desktop >= 1 else { return NSSound.beep() }
+        run([SpaceMover.Job(pid: pid, window: window, id: id, desk: Desk(display: now.display, index: desktop - 1))]) { _ in }
     }
 
     /// เลื่อนจอลำดับ `display` (นับจากซ้าย เริ่มที่ 1 · nil = จอที่เมาส์อยู่) ไป Desktop ลำดับ `desktop` (เริ่มที่ 1)

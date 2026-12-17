@@ -10,11 +10,10 @@ enum SpaceMover {
     struct Job {
         var pid: pid_t
         /// ไม่มี = หน้าต่างอยู่บน Desktop ที่ไม่ได้เปิดตอนสร้างงาน (Accessibility ยังมองไม่เห็น) — หาอีกทีหลังเลื่อนจอไปถึง
+        /// การจัดคืนอัตโนมัติสร้างงานแบบนี้เฉพาะบานที่เคยยืนยันว่าเป็นหน้าต่างปกติ (ดู WindowKeeper.misplaced)
         var window: AXWindow?
         var id: CGWindowID
         var desk: Desk
-        /// ตำแหน่งที่ต้องตั้งคืนหลังพาไปถึง (การจับลากทำให้หน้าต่างขยับ)
-        var frame: CGRect
     }
 
     /// กำลังจำลองเมาส์อยู่ — ตัวจับการลากและตัวจำตำแหน่งต้องไม่ถือว่าเป็นการลากของผู้ใช้ (อ่าน/เขียนบน main thread)
@@ -77,16 +76,16 @@ enum SpaceMover {
                 break
             }
             let app = NSRunningApplication(processIdentifier: job.pid)?.localizedName ?? "?"
-            if let problem = carry(job) {
+            if let problem = carry(job, front: front) {
                 log.notice("พา \(app, privacy: .public) ไม่ได้: \(problem, privacy: .public)")
-                left.append(job)
+                if problem != gone { left.append(job) }   // หาไม่เจอ = ย่อเก็บหรือปิดไปแล้ว ไม่ต้องรอพาอีก
             } else {
                 log.notice("พา \(app, privacy: .public) ไป Desktop \(job.desk.index + 1) แล้ว")
                 moved += 1
             }
         }
         if !userMovedMouse {
-            front?.activate()
+            refocus(front)
             CGWarpMouseCursorPosition(home)
         }
         DispatchQueue.main.sync {
@@ -97,7 +96,23 @@ enum SpaceMover {
     }
 
     /// พาหน้าต่างบานเดียว — คืนเหตุผลถ้าไม่สำเร็จ (ทุกทางออกปล่อยเมาส์และพาหน้าจอกลับ Desktop เดิมแล้ว)
-    private static func carry(_ job: Job) -> String? {
+    private static let gone = "หาหน้าต่างไม่เจอบน Desktop ที่มันอยู่ (ย่อเก็บอยู่ หรือปิดไปแล้ว)"
+
+    /// ทำให้แอปที่อยู่หน้าสุดก่อนเริ่มกลับมาอยู่หน้าสุด — ไม่ทำ แอปที่เพิ่งถูกพา (ถูกคลิกจึงเป็นแอปหน้าสุด) จะค้างอยู่หน้าสุด
+    /// แล้ว macOS สลับ Desktop ตามไปหาหน้าต่างของมันเองในอีกราว 2 วินาที (เจอกับ Edge 18 ธ.ค. 69)
+    /// เลือกเฉพาะแอปที่มีหน้าต่างบน Desktop ที่เปิดอยู่: แอปเดิมถ้ายังมี ไม่งั้นเจ้าของหน้าต่างบนสุด — แอปที่ไม่มีหน้าต่างให้เห็น
+    /// (เช่นแอปเดิมคือแอปที่เพิ่งถูกพาไป) ถ้าไปปลุกมัน ระบบจะสลับ Desktop ตามเหมือนกัน
+    private static func refocus(_ front: NSRunningApplication?) {
+        let shown = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let owners = shown.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t }
+        let wanted = front.map(\.processIdentifier)
+        guard let pid = owners.first(where: { $0 == wanted }) ?? owners.first else { return }
+        NSRunningApplication(processIdentifier: pid)?.activate()
+        // activate() จากแอปแถบเมนูถูกระบบเมินได้ จึงสั่งผ่าน Accessibility ด้วย
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
+    private static func carry(_ job: Job, front: NSRunningApplication?) -> String? {
         let displays = Spaces.displays()
         guard let display = displays.first(where: { $0.id == job.desk.display }),
               job.desk.index < display.desktops.count else { return "ไม่มี Desktop ปลายทางแล้ว" }
@@ -112,7 +127,10 @@ enum SpaceMover {
             Thread.sleep(forTimeInterval: 0.1)
         }
         // จบแบบไหนก็พาหน้าจอกลับ Desktop ที่เปิดอยู่เดิม (เมาส์ยังอยู่บนจอนี้ คีย์ลัดจึงมีผลกับจอนี้)
-        defer { scroll(display.id, to: origin) }
+        defer {
+            scroll(display.id, to: origin)
+            refocus(front)
+        }
         // หน้าต่างกองอยู่บน Desktop ที่จอนี้ไม่ได้เปิด (เช่นตื่นมาจอเปิด Desktop 2 แต่ระบบกองไว้ที่ Desktop 1) — เลื่อนจอไปหาก่อน
         if now.index != display.current {
             guard scroll(display.id, to: display.desktops[now.index]) else { return "เลื่อนจอไป Desktop ที่หน้าต่างอยู่ไม่ได้" }
@@ -120,7 +138,7 @@ enum SpaceMover {
         }
         guard let window = job.window
             ?? AXWindow.all(pid: job.pid, timeout: 1).first(where: { Spaces.windowID($0) == job.id })
-        else { return "หาหน้าต่างไม่เจอ" }
+        else { return gone }
 
         // ยกหน้าต่างขึ้นบนสุดก่อน ไม่งั้นจุดที่จะจับอาจเป็นของหน้าต่างอื่น
         // ต้องเป็นแอปหน้าสุดจริงก่อนกด: แอป Electron (VS Code) ไม่ยอมให้ลากจากคลิกแรกบนหน้าต่างที่ยังไม่ทำงาน
@@ -157,9 +175,18 @@ enum SpaceMover {
         // (ทดลอง 17 ธ.ค. 69: Desktop 1 → 3 ที่มีแอปเต็มจอคั่น กดตามจำนวน Space แล้วเลยไปถึง Desktop 4)
         let reached = scroll(display.id, to: display.desktops[job.desk.index])
         mouse(.leftMouseUp, held)
-        Thread.sleep(forTimeInterval: 0.3)
-        let landed = Spaces.desk(of: job.id, in: Spaces.displays()) == job.desk
-        if landed { window.setFrame(job.frame) }
+        // แอปที่ลากหน้าต่างเอง (Edge, VS Code) ใช้เวลาหลังปล่อยกว่าจะลง Desktop ใหม่ และยังตั้งตำแหน่งเองอีกรอบตอนจบการลาก
+        // (ทดลอง 17 ธ.ค. 69: เช็คที่ 0.3 วินาที VS Code ยังไม่ลง · Edge ลงแล้วแต่ตำแหน่งค้างที่จุดลาก ห่างไป 18 pt)
+        let landed = wait(1.5) { Spaces.desk(of: job.id, in: Spaces.displays()) == job.desk }
+        if landed {
+            // ตั้งกลับตำแหน่งที่อ่านก่อนจับ (การจับลากทำให้หน้าต่างเลื่อนไปเท่าระยะที่ลาก) แล้วดูซ้ำว่าแอปไม่ได้ย้ายกลับไปที่จุดลาก
+            // ไม่ใช้ตำแหน่งจากรายการหน้าต่างของระบบ: ถ้าอ่านตอนจอกำลังเลื่อน Desktop จะได้ตำแหน่งที่เลื่อนไปตามภาพ (เจอ 18 ธ.ค. 69)
+            for _ in 0..<3 {
+                Thread.sleep(forTimeInterval: 0.3)
+                if let now = Spaces.bounds(of: job.id), abs(now.minX - frame.minX) < 2, abs(now.minY - frame.minY) < 2 { break }
+                window.setFrame(frame)
+            }
+        }
         return landed ? nil : (reached ? "ปล่อยแล้วหน้าต่างไม่ได้อยู่ Desktop ปลายทาง" : "กดคีย์ลัดแล้วหน้าจอไม่เลื่อน Desktop")
     }
 
@@ -309,6 +336,12 @@ enum SpaceMover {
         let summary = displays.map { "\($0.id.prefix(8)) มี \($0.desktops.count) เปิด \($0.current.map { String($0 + 1) } ?? "เต็มจอ")" }
         log.notice("จอ: \(summary.joined(separator: " | "), privacy: .public) · พาได้ไหม: \(blocker ?? "ได้", privacy: .public)")
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            let seen = Set(AXWindow.all(pid: app.processIdentifier, timeout: 1).compactMap { Spaces.windowID($0) })
+            let extra = Spaces.places(pids: [app.processIdentifier]).filter { !seen.contains($0.key) }
+                .map { "D\($0.value.desk.index + 1) \(Int($0.value.frame.width))x\(Int($0.value.frame.height))" }.sorted()
+            if !extra.isEmpty {
+                log.notice("\(app.localizedName ?? "?", privacy: .public): ระบบเห็นอีก \(extra.count) บานที่ Accessibility ไม่เห็นตอนนี้ · \(extra.joined(separator: " "), privacy: .public)")
+            }
             for window in AXWindow.all(pid: app.processIdentifier, timeout: 1) {
                 guard let frame = window.frame else { continue }
                 let id = Spaces.windowID(window)

@@ -12,6 +12,11 @@ let window = NSWindow(contentRect: NSRect(x: x, y: top - y - 312, width: 460, he
 window.title = "PuriTidy Space Test"
 window.collectionBehavior = [.fullScreenPrimary]
 window.orderFrontRegardless()
+// แผงลอยติดหน้าต่าง (ไม่มีแถบชื่อ = ไม่ใช่หน้าต่างปกติ) ตามหน้าต่างหลักไปทุก Desktop — PuriTidy ต้องไม่นับเป็นบานที่ต้องพา
+let panel = NSWindow(contentRect: NSRect(x: x + 20, y: top - y - 300, width: 90, height: 26),
+                     styleMask: [.borderless], backing: .buffered, defer: false)
+panel.backgroundColor = .systemOrange
+window.addChildWindow(panel, ordered: .above)
 if args.contains("fullscreen") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.toggleFullScreen(nil) } }
 signal(SIGUSR1, SIG_IGN); signal(SIGUSR2, SIG_IGN)
 let usr1 = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)

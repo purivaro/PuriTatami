@@ -1,5 +1,5 @@
 #!/bin/zsh
-# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 1 นาที)
+# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 1 นาทีครึ่ง)
 # ใช้หน้าต่างทดสอบของตัวเอง "PuriTidy Space Test" ไม่แตะหน้าต่างอื่น — แต่ PuriTidy จะใช้เมาส์เอง และจอที่ทดสอบจะสลับ
 # Desktop ให้เห็น: ระหว่างรัน อย่าแตะเมาส์ (ขยับเมาส์ = PuriTidy หยุดพา แล้วข้อนั้นไม่ผ่าน)
 # ต้องมี: จอที่ทดสอบมี Desktop อย่างน้อย 2 อัน และกำลังเปิด Desktop 1 · คีย์ลัด ⌃← ⌃→ ของ Mission Control เปิดอยู่
@@ -13,6 +13,7 @@ swiftc -O scripts/e2e-desktops/holder.swift -o $B/holder || exit 2
 swiftc -O scripts/e2e-desktops/probe.swift -o $B/probe || exit 2
 X=${1:-600} Y=${2:-300}
 fail=0
+T0=$(date "+%Y-%m-%d %H:%M:%S")
 # บรรทัดของหน้าต่างทดสอบจากตัวอ่าน เช่น "จอ2-D2  holder  3700,300 460x312" (มี * = Desktop นั้นกำลังเปิดอยู่)
 win() { $B/probe $H | tail -n +3 | tr '\n' ' '; }
 check() {   # check <คำอธิบาย> <ข้อความที่ต้องพบ> [<ข้อความที่ต้องไม่พบ>] — รอผลได้ถึง 15 วินาที (PuriTidy รอเมาส์นิ่งก่อนเริ่มพา)
@@ -39,8 +40,14 @@ check "เปิดบน Desktop 1 ที่กำลังเปิดอย�
 # และจะไปสลับจอที่ผู้ใช้กำลังใช้ — เลิกตรงนี้ (เจอจริง 17 ธ.ค. 69)
 [[ $fail == 0 ]] || { echo "เลิกทดสอบ: จอที่จะทดสอบต้องเปิด Desktop 1 อยู่"; exit 1; }
 
+# ให้ PuriTidy จำหน้าต่างนี้ตอนยังเห็นอยู่ก่อน: การพากลับอัตโนมัติพาเฉพาะบานที่ Accessibility เคยยืนยันว่าเป็นหน้าต่างปกติ
+# (ของจริงถูกจำเองจากการจำทุก 30 วินาที / หลังปล่อยเมาส์ — หน้าต่างทดสอบเพิ่งเกิด จึงต้องสั่ง)
+open -g "puritidy://snapshot"; sleep 1.5
+
 open -g "puritidy://moveToDesktop?pid=$H&desktop=2"
 check "สั่งพาไป Desktop 2: หน้าต่างไปถึง จอกลับมา Desktop 1 ตำแหน่งเท่าเดิม" "-D2  holder  $X,$Y" "D2*"
+# ต้องนิ่งอยู่อย่างนั้น: ถ้าแอปที่เพิ่งถูกพายังเป็นแอปหน้าสุด macOS จะสลับ Desktop ตามไปเองในอีกราว 2 วินาที (เจอกับ Edge)
+sleep 3; check "ผ่านไป 3 วินาที จอยังเปิด Desktop 1" "-D2  holder  $X,$Y" "D2*"
 
 for round in 1 2; do
   open -g "puritidy://snapshot"; sleep 2.5
@@ -61,8 +68,16 @@ check "รอบ 3: จัดคืนแล้วเลื่อนไปหา
 # ถือหน้าต่างไปทางซ้าย
 open -g "puritidy://moveToDesktop?pid=$H&desktop=1"
 check "ถือหน้าต่างไปทางซ้าย: ไปถึง Desktop 1 จอยังเปิด Desktop 2" "-D1  holder  $X,$Y" "D1*"
+sleep 3; check "ผ่านไป 3 วินาที จอยังเปิด Desktop 2" "-D1  holder  $X,$Y" "D1*"
 open -g "puritidy://showDesktop?desktop=1&display=$D"
 check "เลื่อนจอกลับ Desktop 1" "-D1*  holder" && away=""
+
+# พากลับ 3 รอบ ต้องเป็นรอบละ 1 บานพอดี — หน้าต่างทดสอบมีแผงลอยติดอยู่ ถ้าถูกนับด้วยจะเป็น "จาก 2"
+sleep 1
+brought=$(/usr/bin/log show --start "$T0" --predicate 'subsystem == "com.purivaro.puritidy" AND category == "keeper"' 2>/dev/null | grep -o "พากลับ Desktop เดิม [0-9]* จาก [0-9]* หน้าต่าง" | tr '\n' '|')
+if [[ "$brought" == "พากลับ Desktop เดิม 1 จาก 1 หน้าต่าง|พากลับ Desktop เดิม 1 จาก 1 หน้าต่าง|พากลับ Desktop เดิม 1 จาก 1 หน้าต่าง|" ]]; then
+  echo "ok    พากลับ 3 รอบ รอบละ 1 บานพอดี (ไม่นับแผงลอยของหน้าต่างทดสอบ)"
+else echo "FAIL  จำนวนที่พากลับไม่ตรง · ได้ $brought"; fail=$((fail+1)); fi
 
 flags=$(swift -e 'import CoreGraphics; print(CGEventSource.flagsState(.hidSystemState).rawValue & 0x1F0000)' 2>/dev/null)
 if [[ "$flags" == 0 ]]; then echo "ok    ไม่มีธงปุ่มดัดแปลงค้างในระบบ"; else echo "FAIL  ธงปุ่มดัดแปลงค้าง ($flags) — สั่ง open -g puritidy://releaseKeys"; fail=$((fail+1)); fi
