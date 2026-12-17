@@ -14,7 +14,7 @@ struct OnboardingView: View {
                     .resizable()
                     .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("ยินดีต้อนรับสู่ PuriTidy").font(.title2.bold())
+                    Text("ยินดีต้อนรับสู่ Puri Tatami").font(.title2.bold())
                     Text("จัดหน้าต่างให้เป็นระเบียบด้วยคีย์ลัด หรือลากไปชนขอบจอ")
                         .foregroundStyle(.secondary)
                 }
@@ -23,16 +23,16 @@ struct OnboardingView: View {
             VStack(spacing: 0) {
                 step(number: 1) {
                     StatusRow(ok: status.accessibilityGranted,
-                              title: "อนุญาตให้ PuriTidy ควบคุมหน้าต่าง",
+                              title: "อนุญาตให้ Puri Tatami ควบคุมหน้าต่าง",
                               okText: "ได้รับสิทธิ์ Accessibility แล้ว",
-                              problemText: "กดปุ่มแล้วเปิดสวิตช์ของ PuriTidy ในรายการ Accessibility",
+                              problemText: "กดปุ่มแล้วเปิดสวิตช์ของ Puri Tatami ในรายการ Accessibility",
                               button: "เปิดการตั้งค่า") { status.requestAccessibility() }
                 }
                 Divider().padding(.leading, 44)
                 step(number: 2) {
                     StatusRow(ok: !status.systemEdgeTilingOn || !settings.dragEnabled,
                               title: "ปิดการลากชนขอบจอของ macOS เอง",
-                              okText: settings.dragEnabled ? "ปิดแล้ว ไม่แย่งกับ PuriTidy" : "ไม่จำเป็น เพราะปิดการลากของ PuriTidy ไว้",
+                              okText: settings.dragEnabled ? "ปิดแล้ว ไม่แย่งกับ Puri Tatami" : "ไม่จำเป็น เพราะปิดการลากของ Puri Tatami ไว้",
                               problemText: "ในหัวข้อ Windows ปิด “Drag windows to screen edges to tile” และ “Drag windows to menu bar to fill screen”",
                               button: "เปิด Desktop & Dock") { status.openDesktopAndDockSettings() }
                 }

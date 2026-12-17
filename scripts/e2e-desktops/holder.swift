@@ -9,10 +9,10 @@ app.setActivationPolicy(.regular)
 let top = NSScreen.screens[0].frame.height
 let window = NSWindow(contentRect: NSRect(x: x, y: top - y - 312, width: 460, height: 280),
                       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-window.title = "PuriTidy Space Test"
+window.title = "Puri Tatami Space Test"
 window.collectionBehavior = [.fullScreenPrimary]
 window.orderFrontRegardless()
-// แผงลอยติดหน้าต่าง (ไม่มีแถบชื่อ = ไม่ใช่หน้าต่างปกติ) ตามหน้าต่างหลักไปทุก Desktop — PuriTidy ต้องไม่นับเป็นบานที่ต้องพา
+// แผงลอยติดหน้าต่าง (ไม่มีแถบชื่อ = ไม่ใช่หน้าต่างปกติ) ตามหน้าต่างหลักไปทุก Desktop — Puri Tatami ต้องไม่นับเป็นบานที่ต้องพา
 let panel = NSWindow(contentRect: NSRect(x: x + 20, y: top - y - 300, width: 90, height: 26),
                      styleMask: [.borderless], backing: .buffered, defer: false)
 panel.backgroundColor = .systemOrange

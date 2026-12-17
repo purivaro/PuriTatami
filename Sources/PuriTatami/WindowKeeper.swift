@@ -6,7 +6,7 @@ import OSLog
 /// macOS ย้ายหน้าต่างไปกองจอเดียวตอนจอนอกดับ แล้วมักย้ายกลับไม่ครบตอนจอติด — กันจำผิดด้วยหลัก 4 ข้อ:
 /// 1. จำแยกตาม "การจัดวางจอ" (จอเดียว / สองจอ …) ตำแหน่งตอนจอไม่ครบจึงไม่มีวันทับตำแหน่งตอนจอครบ
 /// 2. ระบุหน้าต่างด้วยตัวหน้าต่างเอง (AXUIElement) ไม่ใช่ชื่อหรือลำดับ จึงไม่สลับกันแม้ชื่อซ้ำ
-/// 3. จำทันทีหลังหน้าต่างถูกย้าย (ปล่อยเมาส์ / PuriTidy จัดให้) + ตามรอบ — ไม่รอสัญญาณจอพัก
+/// 3. จำทันทีหลังหน้าต่างถูกย้าย (ปล่อยเมาส์ / Puri Tatami จัดให้) + ตามรอบ — ไม่รอสัญญาณจอพัก
 ///    เพราะตอนสัญญาณนั้นมาถึง ระบบไม่ให้อ่านหน้าต่างแล้ว (อ่านได้ 0 บานทุกครั้ง — พักจอจริง 17 ธ.ค. 69)
 /// 4. หยุดจำตั้งแต่จอพัก/ล็อก หรือจอเริ่มเปลี่ยน จนจัดคืนเสร็จ และตอนจอเปลี่ยนกะทันหัน (ถอดสาย) ถอยไปใช้ภาพที่
 ///    เก่ากว่า `rollback` วินาที (ภาพที่เพิ่งจำอาจจำตอนระบบเริ่มย้ายไปแล้ว) — ภาพล่าสุดตอนจอพัก/ล็อกไม่ถูกถอย
@@ -44,7 +44,7 @@ final class WindowKeeper: NSObject {
     private let queue = DispatchQueue(label: "com.purivaro.puritidy.keeper", qos: .utility)
     private let log = Logger(subsystem: "com.purivaro.puritidy", category: "keeper")
 
-    /// จำซ้ำทุกกี่วินาที — เผื่อหน้าต่างที่ถูกย้ายโดยไม่ผ่านเมาส์หรือ PuriTidy (คีย์ลัดของแอปอื่น หน้าต่างเปิดใหม่)
+    /// จำซ้ำทุกกี่วินาที — เผื่อหน้าต่างที่ถูกย้ายโดยไม่ผ่านเมาส์หรือ Puri Tatami (คีย์ลัดของแอปอื่น หน้าต่างเปิดใหม่)
     private let interval: TimeInterval = 30
     /// รอหลังหน้าต่างถูกย้ายก่อนจำ — ให้พ้นการตั้งซ้ำของตัวย้าย (0.15 วิ) และของชุดการจัดวาง (0.4 วิ)
     private let moveDelay: TimeInterval = 0.8
@@ -86,7 +86,7 @@ final class WindowKeeper: NSObject {
         // (didChangeScreenParameters ของ AppKit ยิงตอน Dock เปลี่ยนขนาดด้วย และรวบเหตุการณ์ถอดแล้วต่อเร็ว ๆ เป็นครั้งเดียว)
         CGDisplayRegisterReconfigurationCallback(Self.reconfigured, Unmanaged.passUnretained(self).toOpaque())
 
-        // หน้าต่างถูกย้าย: PuriTidy จัดให้ (คีย์ลัด เมนู ลากชนขอบ ชุดการจัดวาง) หรือผู้ใช้ลาก/ย่อขยายเองแล้วปล่อยเมาส์
+        // หน้าต่างถูกย้าย: Puri Tatami จัดให้ (คีย์ลัด เมนู ลากชนขอบ ชุดการจัดวาง) หรือผู้ใช้ลาก/ย่อขยายเองแล้วปล่อยเมาส์
         NotificationCenter.default.addObserver(self, selector: #selector(placed), name: .windowsPlaced, object: nil)
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
             self?.windowsMoved("ปล่อยเมาส์")
@@ -145,7 +145,7 @@ final class WindowKeeper: NSObject {
         mark(self)
     }
 
-    @objc private func placed() { windowsMoved("PuriTidy จัด") }
+    @objc private func placed() { windowsMoved("Puri Tatami จัด") }
 
     /// หน้าต่างเพิ่งถูกย้าย: จำใหม่หลังนิ่งครู่หนึ่ง (ปล่อยเมาส์เกิดทุกคลิก จึงรวบเป็นครั้งเดียว)
     private func windowsMoved(_ reason: String) {
@@ -370,6 +370,6 @@ final class WindowKeeper: NSObject {
 }
 
 extension Notification.Name {
-    /// PuriTidy เพิ่งย้ายหน้าต่าง (ตัวย้าย / ชุดการจัดวาง) — ตัวจำตำแหน่งใช้จำใหม่ทันที
+    /// Puri Tatami เพิ่งย้ายหน้าต่าง (ตัวย้าย / ชุดการจัดวาง) — ตัวจำตำแหน่งใช้จำใหม่ทันที
     static let windowsPlaced = Notification.Name("com.purivaro.puritidy.windowsPlaced")
 }

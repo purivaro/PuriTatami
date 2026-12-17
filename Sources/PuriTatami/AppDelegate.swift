@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // บรรทัดเดียวที่บอกได้ว่ารุ่นที่รันอยู่ได้สิทธิ์และคีย์ลัดครบหรือไม่ (ดูด้วย log show --predicate 'subsystem == "com.purivaro.puritidy"')
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         Logger(subsystem: "com.purivaro.puritidy", category: "app").notice(
-            "PuriTidy \(version, privacy: .public) เริ่มทำงาน · Accessibility \(AXIsProcessTrusted()) · คีย์ลัด \(self.hotkeys.count)/\(self.settings.shortcuts.count)")
+            "Puri Tatami \(version, privacy: .public) เริ่มทำงาน · Accessibility \(AXIsProcessTrusted()) · คีย์ลัด \(self.hotkeys.count)/\(self.settings.shortcuts.count)")
 
         if !settings.onboarded || !AXIsProcessTrusted() { Windows.showOnboarding() }
     }
@@ -43,15 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// ให้สคริปต์หรือแอปอื่นสั่งได้: `puritidy://leftHalf` จัดหน้าต่างที่ใช้งานอยู่
-    /// `puritidy://leftHalf?pid=1234` จัดหน้าต่างของแอปนั้นโดยไม่ต้องอยู่หน้าสุด
-    /// `puritidy://snapshot` จำตำแหน่งหน้าต่างทั้งหมดเดี๋ยวนี้ · `puritidy://restoreAll` จัดคืนตามที่จำไว้
-    /// `puritidy://moveToDesktop?pid=N&desktop=2` พาหน้าต่างหน้าสุดของแอปนั้นไป Desktop ที่ 2 ของจอที่มันอยู่
-    /// `puritidy://showDesktop?desktop=1[&display=2]` เลื่อนจอ (ลำดับจากซ้าย · ไม่ใส่ = จอที่เมาส์อยู่) ไป Desktop นั้น
-    /// `puritidy://releaseKeys` บอกระบบว่าปุ่ม ⌃ / fn ถูกปล่อยแล้ว (เผื่อธงจากคีย์ลัดที่จำลองค้าง)
-    /// `puritidy://probeDesktops` เขียนลง log ว่าหน้าต่างไหนอยู่ Desktop ไหน และจับแถบชื่อได้ตรงไหน (อ่านอย่างเดียว)
+    /// ให้สคริปต์หรือแอปอื่นสั่งได้: `puritatami://leftHalf` จัดหน้าต่างที่ใช้งานอยู่
+    /// `puritatami://leftHalf?pid=1234` จัดหน้าต่างของแอปนั้นโดยไม่ต้องอยู่หน้าสุด
+    /// `puritatami://snapshot` จำตำแหน่งหน้าต่างทั้งหมดเดี๋ยวนี้ · `puritatami://restoreAll` จัดคืนตามที่จำไว้
+    /// `puritatami://moveToDesktop?pid=N&desktop=2` พาหน้าต่างหน้าสุดของแอปนั้นไป Desktop ที่ 2 ของจอที่มันอยู่
+    /// `puritatami://showDesktop?desktop=1[&display=2]` เลื่อนจอ (ลำดับจากซ้าย · ไม่ใส่ = จอที่เมาส์อยู่) ไป Desktop นั้น
+    /// `puritatami://releaseKeys` บอกระบบว่าปุ่ม ⌃ / fn ถูกปล่อยแล้ว (เผื่อธงจากคีย์ลัดที่จำลองค้าง)
+    /// `puritatami://probeDesktops` เขียนลง log ว่าหน้าต่างไหนอยู่ Desktop ไหน และจับแถบชื่อได้ตรงไหน (อ่านอย่างเดียว)
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "puritidy" {
+        // puritatami:// = ชื่อเดิมของแอป ยังรับไว้ให้สคริปต์เก่าใช้ได้
+        for url in urls where ["puritatami", "puritidy"].contains(url.scheme ?? "") {
             switch url.host ?? "" {
             case "probeDesktops": SpaceMover.probe()
             case "releaseKeys": SpaceMover.releaseModifiers()
@@ -67,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             case "snapshot": keeper.capture("สั่งผ่าน URL")
             case "restoreAll": keeper.restore()
-            // ชุดที่บันทึกไว้ ระบุด้วยชื่อ: puritidy://saveLayout?name=งาน (บันทึก/ทับ) · layout?name=งาน (เรียกคืน) · deleteLayout?name=งาน
+            // ชุดที่บันทึกไว้ ระบุด้วยชื่อ: puritatami://saveLayout?name=งาน (บันทึก/ทับ) · layout?name=งาน (เรียกคืน) · deleteLayout?name=งาน
             case "saveLayout", "layout", "deleteLayout":
                 let layouts = LayoutStore.shared
                 guard let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -119,13 +120,13 @@ enum Windows {
 
     static func showSettings(tab: SettingsNav.Tab? = nil) {
         if let tab { SettingsNav.shared.tab = tab }
-        if settings == nil { settings = make(title: "ตั้งค่า PuriTidy", SettingsView()) }
+        if settings == nil { settings = make(title: "ตั้งค่า Puri Tatami", SettingsView()) }
         present(settings)
     }
 
     static func showOnboarding() {
         if onboarding == nil {
-            onboarding = make(title: "PuriTidy", OnboardingView {
+            onboarding = make(title: "Puri Tatami", OnboardingView {
                 Settings.shared.onboarded = true
                 onboarding?.close()
             })
