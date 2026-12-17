@@ -6,7 +6,8 @@ import OSLog
 /// macOS ย้ายหน้าต่างไปกองจอเดียวตอนจอนอกดับ แล้วมักย้ายกลับไม่ครบตอนจอติด — กันจำผิดด้วยหลัก 3 ข้อ:
 /// 1. จำแยกตาม "การจัดวางจอ" (จอเดียว / สองจอ …) ตำแหน่งตอนจอไม่ครบจึงไม่มีวันทับตำแหน่งตอนจอครบ
 /// 2. ระบุหน้าต่างด้วยตัวหน้าต่างเอง (AXUIElement) ไม่ใช่ชื่อหรือลำดับ จึงไม่สลับกันแม้ชื่อซ้ำ
-/// 3. หยุดจำตั้งแต่จอเริ่มเปลี่ยนจนจัดคืนเสร็จ และทิ้งภาพที่เพิ่งจำก่อนจอเปลี่ยนไม่กี่วินาที (อาจจำตอนกำลังรวน)
+/// 3. หยุดจำตั้งแต่จอเริ่มเปลี่ยนจนจัดคืนเสร็จ ทิ้งภาพที่จอเปลี่ยนระหว่างอ่าน (ดู `keeps`)
+///    และทิ้งภาพที่เพิ่งจำก่อนจอเปลี่ยนไม่กี่วินาที (อาจจำตอนกำลังรวน)
 final class WindowKeeper: NSObject {
     private struct Snapshot {
         var frames: [AXWindow: CGRect]
@@ -119,16 +120,25 @@ final class WindowKeeper: NSObject {
         // หน้าต่างที่เคยจำไว้แต่ไม่อยู่ในรายการรอบนี้ (เช่นอยู่อีก Desktop) — ถ้ายังมีตัวตนก็จำต่อ
         let known = snapshots[signature].map { Array($0.current.frames.keys) } ?? []
         let started = Date()
+        let generation = generation
         queue.async { [weak self] in
             var frames: [AXWindow: CGRect] = [:]
             for window in pids.flatMap(AXWindow.all(pid:)) + known where frames[window] == nil {
                 if let frame = window.frame, !window.isFullscreen { frames[window] = frame }
             }
-            // จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
-            let stable = Self.displaySignature() == signature
+            let after = Self.displaySignature()
             DispatchQueue.main.async {
                 defer { completion?() }
-                guard let self, self.isEnabled, stable, !frames.isEmpty, !self.pendingRestore else { return }
+                guard let self, self.isEnabled else { return }
+                let keep = Self.keeps(before: signature, after: after, trusted: trusted,
+                                      displaysChanged: self.pendingRestore || generation != self.generation)
+                guard keep, !frames.isEmpty else {
+                    // ภาพก่อนจอพักที่ถูกทิ้งต้องเห็นใน log — ไม่งั้นตื่นมาจัดคืนผิดแล้วไม่รู้ว่าเพราะอะไร
+                    if trusted {
+                        self.log.notice("ทิ้งภาพก่อนจอพัก/ล็อก · อ่านได้ \(frames.count) หน้าต่าง · จอ \(signature, privacy: .public) → \(after.isEmpty ? "(ดับหมด)" : after, privacy: .public)")
+                    }
+                    return
+                }
                 let snapshot = Snapshot(frames: frames, date: Date(), trusted: trusted)
                 self.snapshots[signature] = (snapshot, self.snapshots[signature]?.current)
                 if trusted || !self.loggedFirstCapture {
@@ -193,6 +203,15 @@ final class WindowKeeper: NSObject {
                 finish()
             }
         }
+    }
+
+    /// ภาพที่อ่านมาควรเก็บไหม — `before`/`after` = การจัดวางจอตอนเริ่มอ่านและตอนอ่านเสร็จ
+    /// จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
+    /// ยกเว้นภาพก่อนจอพัก/ล็อกที่จอ "ดับหมด" ระหว่างอ่าน: ไม่มีจอเหลือให้ระบบย้ายหน้าต่างไป ตำแหน่งที่อ่านได้จึงยังเป็นของจริง
+    /// (จอพักจริงรายการจอว่างภายในเสี้ยววินาที ถ้าไม่ยกเว้น ภาพสุดท้ายก่อนจอดับจะถูกทิ้งทุกครั้ง — เจอ 17 ธ.ค. 69)
+    static func keeps(before: String, after: String, trusted: Bool, displaysChanged: Bool) -> Bool {
+        guard !displaysChanged, !before.isEmpty else { return false }
+        return after == before || (trusted && after.isEmpty)
     }
 
     /// การจัดวางจอตอนนี้ อ่านสดจาก CoreGraphics (ไม่รอ AppKit อัปเดต) เช่น "-3440,-214,3440x1440 0,0,1920x1080"

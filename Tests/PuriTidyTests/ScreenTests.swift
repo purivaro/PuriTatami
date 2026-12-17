@@ -50,6 +50,27 @@ final class ScreenTests: XCTestCase {
         try snapshot(IgnoredTab(), "05-settings-ignored", size: tab)
     }
 
+    /// กติกาเก็บ/ทิ้งภาพที่ตัวจำตำแหน่งอ่านมา
+    func testKeeperKeepsOrDropsCapture() {
+        let two = "0,0,3440x1440 3440,214,1920x1080", one = "0,0,1920x1080"
+        func keeps(_ after: String, trusted: Bool, changed: Bool = false, before: String = two) -> Bool {
+            WindowKeeper.keeps(before: before, after: after, trusted: trusted, displaysChanged: changed)
+        }
+        XCTAssertTrue(keeps(two, trusted: false))
+        XCTAssertTrue(keeps(two, trusted: true))
+        // จอพักจริง: รายการจอว่างระหว่างอ่าน — ภาพก่อนจอพักต้องเก็บ ภาพตามรอบปกติทิ้ง
+        XCTAssertTrue(keeps("", trusted: true))
+        XCTAssertFalse(keeps("", trusted: false))
+        // เหลือจอเดียว = ระบบอาจย้ายหน้าต่างไปกองแล้ว ทิ้งแม้เป็นภาพก่อนจอพัก
+        XCTAssertFalse(keeps(one, trusted: true))
+        XCTAssertFalse(keeps(one, trusted: false))
+        // ระบบแจ้งว่าจอเปลี่ยนไปแล้วระหว่างอ่าน
+        XCTAssertFalse(keeps(two, trusted: true, changed: true))
+        XCTAssertFalse(keeps("", trusted: true, changed: true))
+        // เริ่มอ่านตอนไม่มีจอ: ไม่มีการจัดวางจอให้ผูกด้วย
+        XCTAssertFalse(keeps("", trusted: true, before: ""))
+    }
+
     func testLayoutsTab() throws {
         let store = LayoutStore.shared
         let before = store.items
