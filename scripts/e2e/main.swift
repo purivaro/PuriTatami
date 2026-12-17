@@ -1,0 +1,92 @@
+// ทดสอบกับแอปจริงที่เปิดอยู่: เปิดหน้าต่างของตัวเอง สั่ง PuriTidy ผ่าน puritidy://<action> แล้วอ่านกรอบกลับมาเทียบ
+// รันผ่าน scripts/e2e.sh — PuriTidy ต้องเปิดอยู่และได้สิทธิ์ Accessibility แล้ว
+// ค่าคาดหวังคำนวณแยกจากโค้ดของแอป (จาก NSScreen ตรง ๆ) เพื่อจับความผิดทั้งเส้นทาง รวมการแปลงพิกัดและการคุยกับระบบ
+import AppKit
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let window = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 700, height: 480),
+                      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+window.title = "PuriTidy Test"
+window.makeKeyAndOrderFront(nil)
+app.activate(ignoringOtherApps: true)
+
+let primaryHeight = NSScreen.screens[0].frame.height
+func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height) }
+var frame: CGRect { flip(window.frame) }
+/// พื้นที่ใช้งานของจอ เรียงซ้ายไปขวา
+var areas: [CGRect] { NSScreen.screens.map { flip($0.visibleFrame) }.sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) } }
+func area(of rect: CGRect) -> CGRect {
+    areas.max { $0.intersection(rect).width * $0.intersection(rect).height
+        < $1.intersection(rect).width * $1.intersection(rect).height }!
+}
+
+let gap = CGFloat(UserDefaults(suiteName: "com.purivaro.puritidy")?.double(forKey: "gap") ?? 0)
+let t: CGFloat = 1.0 / 3.0
+let cells: [(String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+    ("leftHalf", 0, 0.5, 0, 1), ("rightHalf", 0.5, 1, 0, 1), ("topHalf", 0, 1, 0, 0.5), ("bottomHalf", 0, 1, 0.5, 1),
+    ("topLeft", 0, 0.5, 0, 0.5), ("topRight", 0.5, 1, 0, 0.5), ("bottomLeft", 0, 0.5, 0.5, 1),
+    ("bottomRight", 0.5, 1, 0.5, 1), ("leftThird", 0, t, 0, 1), ("centerThird", t, 2 * t, 0, 1),
+    ("rightThird", 2 * t, 1, 0, 1), ("leftTwoThirds", 0, 2 * t, 0, 1), ("rightTwoThirds", t, 1, 0, 1),
+    ("maximize", 0, 1, 0, 1),
+]
+func expected(_ name: String, in a: CGRect) -> CGRect {
+    let c = cells.first { $0.0 == name }!
+    let x0 = (a.minX + c.1 * a.width + (c.1 == 0 ? gap : gap / 2)).rounded()
+    let x1 = (a.minX + c.2 * a.width - (c.2 == 1 ? gap : gap / 2)).rounded()
+    let y0 = (a.minY + c.3 * a.height + (c.3 == 0 ? gap : gap / 2)).rounded()
+    let y1 = (a.minY + c.4 * a.height - (c.4 == 1 ? gap : gap / 2)).rounded()
+    return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+}
+
+var failures = 0
+func send(_ action: String, wait: TimeInterval = 0.5) {
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = false
+    NSWorkspace.shared.open(URL(string: "puritidy://\(action)")!, configuration: config)
+    RunLoop.main.run(until: Date().addingTimeInterval(wait))
+}
+func check(_ label: String, _ want: CGRect) {
+    let got = frame
+    let off = [got.minX - want.minX, got.minY - want.minY, got.width - want.width, got.height - want.height]
+        .map(abs).max()!
+    if off == 0 { print("ok    \(label)  \(got)") }
+    else if off <= 1 { print("ok±1  \(label)  ได้ \(got) · ควรได้ \(want)") }
+    else { failures += 1; print("FAIL  \(label)  ได้ \(got) · ควรได้ \(want)") }
+}
+func runGrid(on screen: CGRect, _ title: String) {
+    print("— \(title) \(screen) · ระยะห่าง \(Int(gap))")
+    for c in cells {
+        send(c.0)
+        check(c.0, expected(c.0, in: screen))
+    }
+}
+
+DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+    let start = frame
+    let home = area(of: start)
+    runGrid(on: home, "จอที่หน้าต่างเปิดอยู่")
+
+    send("restore")
+    check("restore (กลับขนาดก่อนจัด)", start)
+    send("center")
+    check("center", CGRect(x: (home.midX - start.width / 2).rounded(), y: (home.midY - start.height / 2).rounded(),
+                           width: start.width, height: start.height))
+
+    if areas.count > 1 {
+        let index = areas.firstIndex(of: home)!
+        let other = areas[(index + 1) % areas.count]
+        send("leftHalf")
+        send("nextDisplay", wait: 0.9)
+        check("nextDisplay (ครึ่งซ้าย → ครึ่งซ้ายของอีกจอ)", expected("leftHalf", in: other))
+        runGrid(on: other, "อีกจอ")
+        send("rightThird")
+        send("previousDisplay", wait: 0.9)
+        if areas.count == 2 { check("previousDisplay (กลับจอเดิม)", expected("rightThird", in: home)) }
+        send("restore")
+        check("restore (กลับขนาดก่อนจัดครั้งแรก แม้ผ่านอีกจอมา)", start)
+    }
+    print(failures == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน \(failures) ข้อ")
+    exit(failures == 0 ? 0 : 1)
+}
+app.run()

@@ -1,0 +1,330 @@
+import AppKit
+import SwiftUI
+import TidyCore
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralTab().tabItem { Label("ทั่วไป", systemImage: "gearshape") }
+            ShortcutsTab().tabItem { Label("คีย์ลัด", systemImage: "keyboard") }
+            IgnoredTab().tabItem { Label("แอปที่ยกเว้น", systemImage: "nosign") }
+        }
+        .frame(width: 540, height: 600)
+        .onAppear { SystemStatus.shared.startWatching() }
+        .onDisappear { SystemStatus.shared.stopWatching() }
+    }
+}
+
+// MARK: - ทั่วไป
+
+struct GeneralTab: View {
+    @ObservedObject private var settings = Settings.shared
+    @ObservedObject private var status = SystemStatus.shared
+    @State private var launchAtLogin = LaunchAtLogin.isOn
+    @State private var launchError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("เปิด PuriTidy เมื่อเข้าสู่ระบบ", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { on in
+                        launchError = LaunchAtLogin.set(on)
+                        launchAtLogin = LaunchAtLogin.isOn
+                    }))
+                if let launchError {
+                    Label("ตั้งไม่สำเร็จ: \(launchError)", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+                Toggle(isOn: $settings.dragEnabled) {
+                    Text("ลากหน้าต่างไปชนขอบจอเพื่อจัดช่อง")
+                    Text("ขอบซ้าย/ขวา = ครึ่งจอ · มุม = หนึ่งในสี่ · ขอบบน = เต็มจอ · ขอบล่าง = หนึ่งในสาม")
+                }
+            }
+
+            Section("ระยะห่าง") {
+                LabeledContent {
+                    HStack(spacing: 12) {
+                        Slider(value: $settings.gap, in: 0...32, step: 2)
+                        Text(settings.gap == 0 ? "ชิดกัน" : "\(Int(settings.gap)) pt")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 52, alignment: .trailing)
+                    }
+                } label: {
+                    Text("ระหว่างหน้าต่างและขอบจอ")
+                }
+            }
+
+            Section("สถานะ") {
+                StatusRow(ok: status.accessibilityGranted,
+                          title: "สิทธิ์ควบคุมหน้าต่าง (Accessibility)",
+                          okText: "ได้รับแล้ว",
+                          problemText: "ยังไม่ได้รับ — PuriTidy จัดหน้าต่างไม่ได้",
+                          button: "เปิดการตั้งค่า") { status.requestAccessibility() }
+                if settings.dragEnabled {
+                    StatusRow(ok: !status.systemEdgeTilingOn,
+                              title: "การลากชนขอบจอของ macOS เอง",
+                              okText: "ปิดแล้ว ไม่แย่งกับ PuriTidy",
+                              problemText: "ยังเปิดอยู่ — จะจัดหน้าต่างซ้อนกับ PuriTidy",
+                              button: "เปิด Desktop & Dock") { status.openDesktopAndDockSettings() }
+                    if status.systemEdgeTilingOn {
+                        Text("ในหัวข้อ Windows ให้ปิด “Drag windows to screen edges to tile” และ “Drag windows to menu bar to fill screen”")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct StatusRow: View {
+    let ok: Bool
+    let title: String
+    let okText: String
+    let problemText: String
+    let button: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(ok ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(ok ? okText : problemText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !ok { Button(button, action: action) }
+        }
+    }
+}
+
+// MARK: - คีย์ลัด
+
+/// รอรับปุ่มที่ผู้ใช้กดเพื่อตั้งเป็นคีย์ลัดใหม่
+private final class ShortcutRecorder: ObservableObject {
+    @Published private(set) var recording: TidyAction?
+    @Published var note: String?
+    private var monitor: Any?
+
+    func toggle(_ action: TidyAction) {
+        recording == action ? stop() : start(action)
+    }
+
+    private func start(_ action: TidyAction) {
+        stop()
+        note = nil
+        recording = action
+        Settings.shared.recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handle(event)
+            return nil
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = nil
+        if Settings.shared.recording { Settings.shared.recording = false }
+    }
+
+    private func handle(_ event: NSEvent) {
+        guard let action = recording else { return }
+        let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        if flags.isEmpty, event.keyCode == 53 {             // esc = ยกเลิก
+            stop()
+            return
+        }
+        if flags.isEmpty, event.keyCode == 51 || event.keyCode == 117 {   // ⌫ = ลบคีย์ลัด
+            Settings.shared.shortcuts[action] = nil
+            stop()
+            return
+        }
+        guard !flags.intersection([.control, .option, .command]).isEmpty else {
+            note = "คีย์ลัดต้องมีปุ่ม ⌃ ⌥ หรือ ⌘ อย่างน้อยหนึ่งปุ่ม"
+            return
+        }
+        let shortcut = Shortcut(keyCode: Int(event.keyCode), flags: flags)
+        if let other = Settings.shared.shortcuts.first(where: { $0.value == shortcut && $0.key != action })?.key {
+            Settings.shared.shortcuts[other] = nil
+            note = "\(shortcut.display) เคยเป็นของ “\(other.title)” — ย้ายมาให้ “\(action.title)” แล้ว"
+        }
+        Settings.shared.shortcuts[action] = shortcut
+        stop()
+    }
+}
+
+struct ShortcutsTab: View {
+    @ObservedObject private var settings = Settings.shared
+    @StateObject private var recorder = ShortcutRecorder()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                ForEach(TidyAction.groups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.actions, id: \.self) { action in
+                            row(action)
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+
+            Divider()
+            HStack {
+                Text(recorder.note ?? "กดที่ช่องแล้วกดปุ่มที่ต้องการ · ⌫ ลบ · esc ยกเลิก")
+                    .font(.callout)
+                    .foregroundStyle(recorder.note == nil ? Color.secondary : Color.orange)
+                    .lineLimit(2)
+                Spacer()
+                Button("คืนค่าตั้งต้น") {
+                    recorder.stop()
+                    recorder.note = nil
+                    settings.shortcuts = Shortcut.defaults
+                }
+                .disabled(settings.shortcuts == Shortcut.defaults)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .onDisappear { recorder.stop() }
+    }
+
+    private func row(_ action: TidyAction) -> some View {
+        let isRecording = recorder.recording == action
+        let shortcut = settings.shortcuts[action]
+        return LabeledContent {
+            HStack(spacing: 6) {
+                Button { recorder.toggle(action) } label: {
+                    Text(isRecording ? "กดปุ่มที่ต้องการ…" : (shortcut?.display ?? "ไม่ได้ตั้ง"))
+                        .foregroundStyle(isRecording ? Color.accentColor : (shortcut == nil ? .secondary : .primary))
+                        .frame(minWidth: 118)
+                }
+                Button {
+                    recorder.stop()
+                    settings.shortcuts[action] = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .opacity(shortcut == nil ? 0 : 1)
+                .disabled(shortcut == nil)
+                .help("ลบคีย์ลัดนี้")
+            }
+        } label: {
+            Label { Text(action.title) } icon: { Image(nsImage: action.glyph).frame(width: 22) }
+        }
+    }
+}
+
+// MARK: - แอปที่ยกเว้น
+
+struct IgnoredTab: View {
+    @ObservedObject private var settings = Settings.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if settings.ignored.isEmpty {
+                ContentUnavailableView {
+                    Label("ยังไม่มีแอปที่ยกเว้น", systemImage: "app.dashed")
+                } description: {
+                    Text("PuriTidy จะไม่จัดหน้าต่างของแอปที่เพิ่มไว้ที่นี่\nคีย์ลัดจะส่งต่อให้แอปนั้นใช้เองตามปกติ")
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Form {
+                    Section {
+                        ForEach(settings.ignored, id: \.self) { id in
+                            row(id)
+                        }
+                    } footer: {
+                        Text("PuriTidy จะไม่จัดหน้าต่างของแอปเหล่านี้ และคีย์ลัดจะส่งต่อให้แอปนั้นใช้เองตามปกติ")
+                    }
+                }
+                .formStyle(.grouped)
+            }
+
+            Divider()
+            HStack {
+                Spacer()
+                Menu("เพิ่มแอป") {
+                    let running = runningApps
+                    if !running.isEmpty {
+                        Section("แอปที่เปิดอยู่") {
+                            ForEach(running, id: \.id) { app in
+                                Button(app.name) { settings.ignored.append(app.id) }
+                            }
+                        }
+                    }
+                    Button("เลือกจากโฟลเดอร์ Applications…") { pickApp() }
+                }
+                .fixedSize()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func row(_ id: String) -> some View {
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        return HStack(spacing: 10) {
+            if let url {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    .resizable()
+                    .frame(width: 24, height: 24)
+            } else {
+                Image(systemName: "app.dashed").frame(width: 24, height: 24)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(url.map { FileManager.default.displayName(atPath: $0.path) } ?? id)
+                if url == nil {
+                    Text("ไม่พบแอปนี้ในเครื่องแล้ว").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button {
+                settings.ignored.removeAll { $0 == id }
+            } label: {
+                Image(systemName: "minus.circle.fill")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("เอาออกจากรายการ")
+        }
+    }
+
+    private var runningApps: [(id: String, name: String)] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app in
+                guard let id = app.bundleIdentifier, !settings.ignored.contains(id),
+                      id != Bundle.main.bundleIdentifier else { return nil }
+                return (id, app.localizedName ?? id)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func pickApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.prompt = "ยกเว้นแอปนี้"
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            if let id = Bundle(url: url)?.bundleIdentifier, !settings.ignored.contains(id) {
+                settings.ignored.append(id)
+            }
+        }
+    }
+}

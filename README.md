@@ -1,0 +1,81 @@
+# PuriTidy
+
+แอปจัดหน้าต่างสำหรับ macOS อยู่บนแถบเมนู ใช้คีย์ลัดหรือลากหน้าต่างไปชนขอบจอเพื่อจัดเข้าช่อง
+(แนวเดียวกับ [Tiles](https://www.sempliva.com/tiles/)) เขียนด้วย Swift ล้วน ไม่มี dependency ภายนอก
+
+> โฟลเดอร์อยู่ใต้ `~/Dev/Rust/` เพราะตอนเริ่มยังไม่ได้เลือกภาษา — ตัวแอปเป็น Swift
+
+## ทำอะไรได้
+
+| จัดแบบ | คีย์ลัดตั้งต้น | ลากไปชน |
+|---|---|---|
+| ครึ่งซ้าย / ขวา | ⌃⌥← / ⌃⌥→ | ขอบซ้าย / ขวา |
+| ครึ่งบน / ล่าง | ⌃⌥↑ / ⌃⌥↓ | — |
+| มุมทั้งสี่ (หนึ่งในสี่) | ⌃⌥U I J K | มุมจอ |
+| หนึ่งในสาม ซ้าย / กลาง / ขวา | ⌃⌥D F G | ขอบล่าง (ตามตำแหน่งซ้าย/กลาง/ขวา) |
+| สองในสาม ซ้าย / ขวา | ⌃⌥E / ⌃⌥T | — |
+| เต็มจอ | ⌃⌥↩ | ขอบบน |
+| กลางจอ (คงขนาด) | ⌃⌥C | — |
+| คืนขนาดเดิม | ⌃⌥⌫ | — |
+| ย้ายไปจอถัดไป / ก่อนหน้า | ⌃⌥⌘→ / ⌃⌥⌘← | ลากข้ามไปปล่อยที่ขอบของอีกจอ |
+
+- เมนูบนแถบเมนูมีทุกคำสั่งพร้อมคีย์ลัด · หยุดชั่วคราวได้
+- ตั้งค่า: คีย์ลัดทุกปุ่ม · ระยะห่างระหว่างหน้าต่าง · แอปที่ยกเว้น · เปิดเมื่อเข้าสู่ระบบ
+- สั่งจากสคริปต์ได้: `open -g "puritidy://leftHalf"` (ชื่อคำสั่ง = case ของ `TidyAction`)
+- ใช้ Accessibility API ทางการ ไม่ต้องปิด SIP · ตอนอยู่เฉย ๆ ไม่มี timer ไม่ดักแป้นพิมพ์ทั้งหมด
+
+**ไม่ได้ทำ (ตั้งใจ):** จัดเรียงอัตโนมัติแบบ BSP · ลากสลับหน้าต่าง · จำ layout แยกตาม Space
+(macOS ไม่มี API ทางการสำหรับ Spaces) · รุ่น Windows · ลากหน้าต่างออกจากช่องแล้วคืนขนาดเดิมเอง (ใช้ ⌃⌥⌫ แทน)
+
+## ต้องตั้งค่าในเครื่องสองอย่าง (หน้าต้อนรับพาไป)
+
+1. System Settings → Privacy & Security → **Accessibility** → เปิดสวิตช์ PuriTidy
+2. System Settings → Desktop & Dock → หัวข้อ Windows → ปิด *Drag windows to screen edges to tile* และ
+   *Drag windows to menu bar to fill screen* — ไม่งั้นระบบของ macOS จะจัดหน้าต่างซ้อนกับ PuriTidy
+
+## build
+
+```bash
+scripts/build-app.sh             # → build/PuriTidy.app
+scripts/build-app.sh --install   # ติดตั้งที่ /Applications แล้วเปิด
+```
+
+ต้องมี Xcode (ใช้ `swift build`) · Apple silicon เท่านั้น · macOS 14 ขึ้นไป
+
+### การเซ็นกับสิทธิ์ Accessibility
+
+macOS ผูกสิทธิ์ Accessibility กับลายเซ็นของแอป สคริปต์เลือกใบรับรองเองตามลำดับ:
+`Developer ID Application` → `Apple Development` → ไม่มีเลย = เซ็นชั่วคราว (ad-hoc)
+
+- มีใบรับรอง: อนุญาตครั้งเดียว build ใหม่กี่รอบสิทธิ์ก็อยู่
+- ad-hoc: **ทุกครั้งที่ build ใหม่ สิทธิ์หลุด** ต้องเข้า Accessibility ลบ PuriTidy ออกด้วยปุ่ม − แล้วเพิ่ม/เปิดใหม่
+- สร้างใบรับรอง: Xcode → Settings → Accounts → ล็อกอิน → Manage Certificates… → + → Apple Development
+- จะแจกให้เครื่องอื่นต้องเซ็นด้วย Developer ID แล้ว notarize (ยังไม่ได้ทำสคริปต์ส่วนนี้) · ขึ้น Mac App Store ไม่ได้ เพราะแอปที่คุมหน้าต่างแอปอื่นอยู่ใน sandbox ไม่ได้
+
+## ทดสอบ
+
+```bash
+swift test                                                         # คำนวณตำแหน่ง + เมนู + คีย์ลัด
+SNAPSHOT_DIR="$PWD/screenshots" swift test --filter ScreenTests   # วาดหน้าตั้งค่า/หน้าต้อนรับลง PNG ไว้เปิดดู
+scripts/e2e.sh                                                     # กับแอปจริงที่เปิดอยู่ (ต้องได้สิทธิ์ Accessibility แล้ว)
+```
+
+`scripts/e2e.sh` เปิดหน้าต่าง "PuriTidy Test" สั่งจัดทุกแบบบนทุกจอผ่าน `puritidy://` แล้วอ่านกรอบจริงกลับมาเทียบ
+ค่าที่ขึ้น `ok±1` บนจอที่มี Dock คือ macOS ปัดความสูงเต็มจอขาดไป 1 pt เอง (ครึ่งล่างลงถึงขอบพอดี)
+
+**ที่ชุดทดสอบไม่ครอบคลุม ต้องลองด้วยมือ:** ลากชนขอบ (ต้องใช้เมาส์จริง) · กดคีย์ลัดจริง · หน้าบันทึกคีย์ลัดใหม่
+
+ดู log การจัดย้อนหลัง: `log show --last 5m --debug --predicate 'subsystem == "com.purivaro.puritidy"'`
+
+## โครงโค้ด
+
+| ที่ | หน้าที่ |
+|---|---|
+| `Sources/TidyCore/Layout.swift` | คำนวณกรอบล้วน ๆ (ช่อง · ระยะห่าง · ย้ายจอ · โซนลากชนขอบ) ไม่แตะระบบ |
+| `Sources/PuriTidy/WindowMover.swift` | ลงมือจัด + จำขนาดเดิม · จุดเดียวที่คีย์ลัด เมนู การลาก และ URL มาเรียก |
+| `AXWindow.swift` · `Screens.swift` | คุยกับ Accessibility API · แปลงพิกัดจอ (AppKit y ขึ้น ↔ Accessibility y ลง) |
+| `HotkeyCenter.swift` · `Shortcut.swift` | คีย์ลัดทั้งเครื่อง (Carbon `RegisterEventHotKey`) · ชุดตั้งต้น · ชื่อปุ่ม |
+| `DragSnapper.swift` | ลากชนขอบ + เงาบอกตำแหน่ง |
+| `StatusMenu.swift` · `SettingsView.swift` · `OnboardingView.swift` | หน้าตา |
+| `Settings.swift` | ค่าตั้ง (UserDefaults `com.purivaro.puritidy`) · สถานะสิทธิ์ · เปิดเมื่อเข้าสู่ระบบ |
+| `scripts/make-icon.swift` | วาดไอคอนแอป → `Resources/AppIcon.icns` |
