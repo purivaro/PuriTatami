@@ -8,7 +8,9 @@ import OSLog
 /// ระหว่างนั้นเมาส์ถูกใช้และหน้าจอสลับ Desktop ให้เห็น — ทุกฟังก์ชันที่ส่งเมาส์/คีย์ต้องเรียกนอก main thread (รอเป็นจังหวะ)
 enum SpaceMover {
     struct Job {
-        var window: AXWindow
+        var pid: pid_t
+        /// ไม่มี = หน้าต่างอยู่บน Desktop ที่ไม่ได้เปิดตอนสร้างงาน (Accessibility ยังมองไม่เห็น) — หาอีกทีหลังเลื่อนจอไปถึง
+        var window: AXWindow?
         var id: CGWindowID
         var desk: Desk
         /// ตำแหน่งที่ต้องตั้งคืนหลังพาไปถึง (การจับลากทำให้หน้าต่างขยับ)
@@ -74,7 +76,7 @@ enum SpaceMover {
                 left += jobs[index...]
                 break
             }
-            let app = NSRunningApplication(processIdentifier: job.window.pid)?.localizedName ?? "?"
+            let app = NSRunningApplication(processIdentifier: job.pid)?.localizedName ?? "?"
             if let problem = carry(job) {
                 log.notice("พา \(app, privacy: .public) ไม่ได้: \(problem, privacy: .public)")
                 left.append(job)
@@ -101,21 +103,35 @@ enum SpaceMover {
               job.desk.index < display.desktops.count else { return "ไม่มี Desktop ปลายทางแล้ว" }
         guard let now = Spaces.desk(of: job.id, in: displays) else { return "อ่าน Desktop ของหน้าต่างไม่ได้" }
         if now == job.desk { return nil }
-        guard now.display == display.id, now.index == display.current else {
-            return "หน้าต่างไม่ได้อยู่บน Desktop ที่จอปลายทางเปิดอยู่"
+        guard now.display == display.id, let bounds = Spaces.bounds(ofDisplay: display.id) else {
+            return "หน้าต่างอยู่คนละจอกับ Desktop ปลายทาง"
         }
         let origin = display.currentSpace
+        if !bounds.contains(cursor) {   // คีย์ลัดมีผลกับจอที่เมาส์อยู่
+            mouse(.mouseMoved, CGPoint(x: bounds.midX, y: bounds.midY))
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        // จบแบบไหนก็พาหน้าจอกลับ Desktop ที่เปิดอยู่เดิม (เมาส์ยังอยู่บนจอนี้ คีย์ลัดจึงมีผลกับจอนี้)
+        defer { scroll(display.id, to: origin) }
+        // หน้าต่างกองอยู่บน Desktop ที่จอนี้ไม่ได้เปิด (เช่นตื่นมาจอเปิด Desktop 2 แต่ระบบกองไว้ที่ Desktop 1) — เลื่อนจอไปหาก่อน
+        if now.index != display.current {
+            guard scroll(display.id, to: display.desktops[now.index]) else { return "เลื่อนจอไป Desktop ที่หน้าต่างอยู่ไม่ได้" }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        guard let window = job.window
+            ?? AXWindow.all(pid: job.pid, timeout: 1).first(where: { Spaces.windowID($0) == job.id })
+        else { return "หาหน้าต่างไม่เจอ" }
 
         // ยกหน้าต่างขึ้นบนสุดก่อน ไม่งั้นจุดที่จะจับอาจเป็นของหน้าต่างอื่น
         // ต้องเป็นแอปหน้าสุดจริงก่อนกด: แอป Electron (VS Code) ไม่ยอมให้ลากจากคลิกแรกบนหน้าต่างที่ยังไม่ทำงาน
         // และ activate() จากแอปแถบเมนูอย่างเราถูกระบบเมินได้ จึงสั่งผ่าน Accessibility ด้วย
-        let app = NSRunningApplication(processIdentifier: job.window.pid)
+        let app = NSRunningApplication(processIdentifier: job.pid)
         app?.activate()
-        AXUIElementSetAttributeValue(AXUIElementCreateApplication(job.window.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-        AXUIElementPerformAction(job.window.element, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(job.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
         let active = wait(1) { app?.isActive == true }
         Thread.sleep(forTimeInterval: 0.3)
-        guard let frame = job.window.frame, let grip = grip(on: job.window, frame: frame) else {
+        guard let frame = window.frame, let grip = grip(on: window, frame: frame) else {
             return "หาจุดจับที่ปลอดภัยบนแถบชื่อไม่ได้"
         }
         guard let before = Spaces.bounds(of: job.id) else { return "อ่านตำแหน่งหน้าต่างไม่ได้" }
@@ -143,9 +159,7 @@ enum SpaceMover {
         mouse(.leftMouseUp, held)
         Thread.sleep(forTimeInterval: 0.3)
         let landed = Spaces.desk(of: job.id, in: Spaces.displays()) == job.desk
-        if landed { job.window.setFrame(job.frame) }
-        // พาหน้าจอกลับ Desktop ที่เปิดอยู่เดิม (เมาส์ยังอยู่บนจอนี้ คีย์ลัดจึงมีผลกับจอนี้)
-        scroll(display.id, to: origin)
+        if landed { window.setFrame(job.frame) }
         return landed ? nil : (reached ? "ปล่อยแล้วหน้าต่างไม่ได้อยู่ Desktop ปลายทาง" : "กดคีย์ลัดแล้วหน้าจอไม่เลื่อน Desktop")
     }
 

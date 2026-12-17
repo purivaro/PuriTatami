@@ -1,5 +1,5 @@
 #!/bin/zsh
-# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 30 วินาที)
+# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 1 นาที)
 # ใช้หน้าต่างทดสอบของตัวเอง "PuriTidy Space Test" ไม่แตะหน้าต่างอื่น — แต่ PuriTidy จะใช้เมาส์เอง และจอที่ทดสอบจะสลับ
 # Desktop ให้เห็น: ระหว่างรัน อย่าแตะเมาส์ (ขยับเมาส์ = PuriTidy หยุดพา แล้วข้อนั้นไม่ผ่าน)
 # ต้องมี: จอที่ทดสอบมี Desktop อย่างน้อย 2 อัน และกำลังเปิด Desktop 1 · คีย์ลัด ⌃← ⌃→ ของ Mission Control เปิดอยู่
@@ -22,10 +22,17 @@ check() {   # check <คำอธิบาย> <ข้อความที่�
     if [[ "$got" == *"$2"* && ( -z "${3:-}" || "$got" != *"$3"* ) ]]; then echo "ok    $1 · $got"; return; fi
     sleep 0.5
   done
-  echo "FAIL  $1 · ได้ $got"; fail=$((fail+1))
+  echo "FAIL  $1 · ได้ $got"; fail=$((fail+1)); return 1
 }
-$B/holder 120 $X $Y & H=$!
-trap 'kill $H 2>/dev/null' EXIT
+# ลำดับของจอที่ทดสอบ นับจากซ้าย (แบบเดียวกับ showDesktop?display=)
+D=$(swift -e 'import CoreGraphics
+var ids = [CGDirectDisplayID](repeating: 0, count: 8); var n: UInt32 = 0
+CGGetActiveDisplayList(8, &ids, &n)
+let all = ids[..<Int(n)].map { CGDisplayBounds($0) }.sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
+print((all.firstIndex { $0.contains(CGPoint(x: '$X', y: '$Y')) } ?? 0) + 1)')
+away=""   # ไม่ว่าง = สคริปต์เลื่อนจอไป Desktop 2 อยู่ ต้องพากลับตอนจบ
+$B/holder 180 $X $Y & H=$!
+trap 'kill $H 2>/dev/null; [[ -n "$away" ]] && open -g "puritidy://showDesktop?desktop=1&display=$D"' EXIT
 sleep 2.5
 check "เปิดบน Desktop 1 ที่กำลังเปิดอยู่" "-D1*  holder  $X,$Y"
 # ไม่ได้อยู่ตรงที่ตั้งใจ (จอนั้นเปิดแอปเต็มจอหรือ Desktop อื่นอยู่ หน้าต่างจึงไปโผล่ที่อื่น) = ข้อถัดไปไม่มีความหมาย
@@ -42,6 +49,20 @@ for round in 1 2; do
   open -g "puritidy://restoreAll"
   check "รอบ $round: จัดคืนแล้วกลับ Desktop 2 เอง จอยังเปิด Desktop 1" "-D2  holder  $X,$Y" "D2*"
 done
+
+# รอบ 3 — กองอยู่บน Desktop ที่จอไม่ได้เปิด (ตื่นมาจอเปิด Desktop 2 แต่ระบบกองหน้าต่างไว้ที่ Desktop 1): ต้องเลื่อนไปหาเอง
+open -g "puritidy://snapshot"; sleep 2.5
+kill -USR1 $H; sleep 1
+check "รอบ 3: ถูกย้ายมากอง Desktop 1" "-D1*  holder"
+away=1; open -g "puritidy://showDesktop?desktop=2&display=$D"
+check "รอบ 3: จอไปเปิด Desktop 2 หน้าต่างยังกองอยู่ Desktop 1" "-D1  holder" "D1*"
+open -g "puritidy://restoreAll"
+check "รอบ 3: จัดคืนแล้วเลื่อนไปหาเอง พากลับ Desktop 2 จอยังเปิด Desktop 2" "-D2*  holder  $X,$Y"
+# ถือหน้าต่างไปทางซ้าย
+open -g "puritidy://moveToDesktop?pid=$H&desktop=1"
+check "ถือหน้าต่างไปทางซ้าย: ไปถึง Desktop 1 จอยังเปิด Desktop 2" "-D1  holder  $X,$Y" "D1*"
+open -g "puritidy://showDesktop?desktop=1&display=$D"
+check "เลื่อนจอกลับ Desktop 1" "-D1*  holder" && away=""
 
 flags=$(swift -e 'import CoreGraphics; print(CGEventSource.flagsState(.hidSystemState).rawValue & 0x1F0000)' 2>/dev/null)
 if [[ "$flags" == 0 ]]; then echo "ok    ไม่มีธงปุ่มดัดแปลงค้างในระบบ"; else echo "FAIL  ธงปุ่มดัดแปลงค้าง ($flags) — สั่ง open -g puritidy://releaseKeys"; fail=$((fail+1)); fi

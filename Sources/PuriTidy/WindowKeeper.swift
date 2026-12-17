@@ -284,12 +284,12 @@ final class WindowKeeper: NSObject {
         }
         var jobs: [SpaceMover.Job] = []
         for (id, place) in snapshot.places.sorted(by: { $0.key < $1.key }) {
-            guard let now = Spaces.desk(of: id, in: displays), now != place.desk,
-                  let window = known[id] ?? AXWindow.all(pid: place.pid, timeout: 1).first(where: { Spaces.windowID($0) == id })
-            else { continue }
-            // อยู่ผิดจอด้วย: ตั้งตำแหน่งก่อน ให้ไปอยู่จอที่ถูก แล้วค่อยพาข้าม Desktop ของจอนั้น
-            if now.display != place.desk.display { window.setFrame(place.frame) }
-            jobs.append(SpaceMover.Job(window: window, id: id, desk: place.desk, frame: place.frame))
+            guard let now = Spaces.desk(of: id, in: displays), now != place.desk else { continue }
+            // หาไม่เจอ = กองอยู่บน Desktop ที่ไม่ได้เปิด — ตัวพาจะหาอีกทีหลังเลื่อนจอไปถึง
+            let window = known[id] ?? AXWindow.all(pid: place.pid, timeout: 1).first(where: { Spaces.windowID($0) == id })
+            // อยู่ผิดจอด้วย: ตั้งตำแหน่งก่อน ให้ไปอยู่จอที่ถูก แล้วค่อยพาข้าม
+            if now.display != place.desk.display { window?.setFrame(place.frame) }
+            jobs.append(SpaceMover.Job(pid: place.pid, window: window, id: id, desk: place.desk, frame: place.frame))
         }
         return jobs
     }
@@ -312,9 +312,17 @@ final class WindowKeeper: NSObject {
 
     /// พาหน้าต่างหน้าสุดของแอป `pid` ไป Desktop ลำดับ `desktop` (นับจาก 1) ของจอที่มันอยู่
     func send(pid: pid_t, toDesktop desktop: Int) {
-        guard let window = AXWindow.all(pid: pid).first, let id = Spaces.windowID(window), let frame = window.frame,
-              let now = Spaces.desk(of: id, in: Spaces.displays()), desktop >= 1 else { return NSSound.beep() }
-        run([SpaceMover.Job(window: window, id: id, desk: Desk(display: now.display, index: desktop - 1), frame: frame)]) { _ in }
+        // ไม่มีหน้าต่างบน Desktop ที่เปิดอยู่ = ใช้บานใหญ่สุดของแอปจากรายการของระบบ (ตัวพาจะเลื่อนจอไปหาเอง)
+        let window = AXWindow.all(pid: pid).first
+        let seen = window.flatMap { window in Spaces.windowID(window).flatMap { id in window.frame.map { (id, $0) } } }
+        let listed = Spaces.places(pids: [pid])
+            .max { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }
+            .map { ($0.key, $0.value.frame) }
+        guard let (id, frame) = seen ?? listed, let now = Spaces.desk(of: id, in: Spaces.displays()), desktop >= 1 else {
+            return NSSound.beep()
+        }
+        run([SpaceMover.Job(pid: pid, window: window, id: id, desk: Desk(display: now.display, index: desktop - 1),
+                            frame: frame)]) { _ in }
     }
 
     /// เลื่อนจอลำดับ `display` (นับจากซ้าย เริ่มที่ 1 · nil = จอที่เมาส์อยู่) ไป Desktop ลำดับ `desktop` (เริ่มที่ 1)
