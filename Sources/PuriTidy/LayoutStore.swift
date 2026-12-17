@@ -43,7 +43,7 @@ final class LayoutStore: ObservableObject {
         var windows: [SavedLayout.Window] = []
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
             guard let id = app.bundleIdentifier, !ignored.contains(id) else { continue }
-            for window in AXWindow.all(pid: app.processIdentifier) where !window.isFullscreen {
+            for window in AXWindow.all(pid: app.processIdentifier, timeout: 1) where !window.isFullscreen {
                 guard let frame = window.frame, let screen = Screens.containing(frame) else { continue }
                 windows.append(.init(app: id, appName: app.localizedName ?? id, title: window.title, frame: frame,
                                      screen: screen.frame, screenIndex: screens.firstIndex(of: screen) ?? 0))
@@ -94,7 +94,7 @@ final class LayoutStore: ObservableObject {
                 outcome.closedApps.append(saved[0].appName)
                 continue
             }
-            let current = AXWindow.all(pid: running.processIdentifier)
+            let current = AXWindow.all(pid: running.processIdentifier, timeout: 1)
             let picks = LayoutMatch.assign(saved: saved.map(\.title), to: current.map(\.title))
             for (window, pick) in zip(saved, picks) {
                 guard let pick else {
@@ -109,6 +109,7 @@ final class LayoutStore: ObservableObject {
             }
         }
         targets.forEach { $0.window.setFrame($0.frame) }
+        NotificationCenter.default.post(name: .windowsPlaced, object: nil)
         outcome.placed = matched
         // แอปที่ยังบีบขนาดตามจอเดิมตอนย้ายข้ามจอ: ตั้งซ้ำอีกรอบ (แบบเดียวกับคำสั่งย้ายจอ)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

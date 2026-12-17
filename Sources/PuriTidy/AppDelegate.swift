@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "puritidy" {
             switch url.host ?? "" {
-            case "snapshot": keeper.capture()
+            case "snapshot": keeper.capture("สั่งผ่าน URL")
             case "restoreAll": keeper.restore()
             // ชุดที่บันทึกไว้ ระบุด้วยชื่อ: puritidy://saveLayout?name=งาน (บันทึก/ทับ) · layout?name=งาน (เรียกคืน) · deleteLayout?name=งาน
             case "saveLayout", "layout", "deleteLayout":

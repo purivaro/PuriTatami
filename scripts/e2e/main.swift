@@ -102,6 +102,14 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
         send("restore")
         check("restore (กลับขนาดก่อนจัดครั้งแรก แม้ผ่านอีกจอมา)", start)
     }
+    // จัดช่องแล้วต้องจำเองทันที ไม่รอรอบ 30 วินาที (ไม่ได้สั่ง snapshot): จัด → ย้ายหน้าต่างเอง → จัดคืน ต้องกลับมาช่องที่จัดไว้
+    send("rightHalf", wait: 2.0)
+    let placed = frame
+    window.setFrame(window.frame.offsetBy(dx: -150, dy: 40).insetBy(dx: 60, dy: 50), display: true)
+    send("restoreAll", wait: 1.5)
+    check("จัดช่องแล้วจำเองทันที → จัดคืน", placed)
+    send("restore", wait: 2.0)
+    check("restore หลังจัดคืน", start)
     // จำตำแหน่ง → ย้ายหน้าต่างเอง (เหมือนระบบย้ายตอนจอดับ) → สั่งจัดคืน
     send("snapshot", wait: 1.5)
     window.setFrame(window.frame.offsetBy(dx: 180, dy: -90).insetBy(dx: 40, dy: 30), display: true)

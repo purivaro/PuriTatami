@@ -50,25 +50,19 @@ final class ScreenTests: XCTestCase {
         try snapshot(IgnoredTab(), "05-settings-ignored", size: tab)
     }
 
-    /// กติกาเก็บ/ทิ้งภาพที่ตัวจำตำแหน่งอ่านมา
-    func testKeeperKeepsOrDropsCapture() {
-        let two = "0,0,3440x1440 3440,214,1920x1080", one = "0,0,1920x1080"
-        func keeps(_ after: String, trusted: Bool, changed: Bool = false, before: String = two) -> Bool {
-            WindowKeeper.keeps(before: before, after: after, trusted: trusted, displaysChanged: changed)
+    /// ตัวจำตำแหน่งเก็บภาพช่วง 5 วินาทีล่าสุด กับภาพล่าสุดที่เก่ากว่านั้นอีกหนึ่งภาพ (ไว้ถอยเมื่อจอเปลี่ยนกะทันหัน)
+    func testKeeperPrunesSnapshots() {
+        let now = Date()
+        func pruned(_ ages: [TimeInterval]) -> [Int] {
+            WindowKeeper.pruned(ages.map { now.addingTimeInterval(-$0) }, now: now)
         }
-        XCTAssertTrue(keeps(two, trusted: false))
-        XCTAssertTrue(keeps(two, trusted: true))
-        // จอพักจริง: รายการจอว่างระหว่างอ่าน — ภาพก่อนจอพักต้องเก็บ ภาพตามรอบปกติทิ้ง
-        XCTAssertTrue(keeps("", trusted: true))
-        XCTAssertFalse(keeps("", trusted: false))
-        // เหลือจอเดียว = ระบบอาจย้ายหน้าต่างไปกองแล้ว ทิ้งแม้เป็นภาพก่อนจอพัก
-        XCTAssertFalse(keeps(one, trusted: true))
-        XCTAssertFalse(keeps(one, trusted: false))
-        // ระบบแจ้งว่าจอเปลี่ยนไปแล้วระหว่างอ่าน
-        XCTAssertFalse(keeps(two, trusted: true, changed: true))
-        XCTAssertFalse(keeps("", trusted: true, changed: true))
-        // เริ่มอ่านตอนไม่มีจอ: ไม่มีการจัดวางจอให้ผูกด้วย
-        XCTAssertFalse(keeps("", trusted: true, before: ""))
+        XCTAssertEqual(pruned([0]), [0])
+        XCTAssertEqual(pruned([30, 0]), [0, 1])
+        // จำถี่ ๆ ตอนผู้ใช้คลิกไปเรื่อย ๆ: ภาพเก่ากว่า 5 วินาทีเหลือภาพล่าสุดภาพเดียว ภาพใหม่อยู่ครบ
+        XCTAssertEqual(pruned([60, 30, 8, 4, 2, 0]), [2, 3, 4, 5])
+        // ไม่มีภาพเก่ากว่า 5 วินาที (เพิ่งเปิดแอป): เก็บทุกภาพ
+        XCTAssertEqual(pruned([3, 1, 0]), [0, 1, 2])
+        XCTAssertEqual(pruned([]), [])
     }
 
     func testLayoutsTab() throws {

@@ -41,6 +41,7 @@ final class WindowMover {
             NSSound.beep()
             return false
         }
+        defer { NotificationCenter.default.post(name: .windowsPlaced, object: nil) }
         let gap = CGFloat(Settings.shared.gap)
         // สิ่งที่จำไว้ใช้ได้ต่อเมื่อหน้าต่างยังอยู่ตรงที่เราจัดไว้ครั้งก่อน (ผู้ใช้ยังไม่ได้ขยับเอง)
         let before = frameBefore ?? frame

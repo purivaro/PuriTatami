@@ -83,12 +83,16 @@ struct AXWindow: Hashable {
     }
 
     /// หน้าต่างปกติทั้งหมดของแอปนี้ (ไม่รวมแผ่นเลื่อน กล่องเครื่องมือ และบานที่ย่อเก็บอยู่)
-    static func all(pid: pid_t) -> [AXWindow] {
+    /// `timeout` = รอแอปตอบนานสุดกี่วินาทีต่อคำถาม — แอปที่ค้างอยู่ไม่ควรทำให้เราค้างตาม
+    /// แต่สั้นไปหน้าต่างของแอปที่กำลังยุ่งจะหายจากรายการ งานที่ผู้ใช้สั่งเอง (บันทึก/เรียกคืนชุด) จึงให้เวลานานกว่า
+    static func all(pid: pid_t, timeout: Float = 0.3) -> [AXWindow] {
         let ax = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(ax, 0.3)   // แอปที่ค้างอยู่ไม่ควรทำให้เราค้างตาม
+        AXUIElementSetMessagingTimeout(ax, timeout)
         guard let list = copy(ax, kAXWindowsAttribute) as? [AXUIElement] else { return [] }
         return list.filter {
-            (copy($0, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole
+            // ตั้งที่ตัวหน้าต่างด้วย ไม่งั้นใช้ค่ารวมของทั้งแอปเรา (0.15 วิ ที่ `at` ตั้งไว้สำหรับตอนกดเมาส์)
+            AXUIElementSetMessagingTimeout($0, timeout)
+            return (copy($0, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole
                 && (copy($0, kAXMinimizedAttribute) as? Bool) != true
         }.map(AXWindow.init)
     }

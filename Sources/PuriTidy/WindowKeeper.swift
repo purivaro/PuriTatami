@@ -3,34 +3,48 @@ import OSLog
 
 /// จำว่าหน้าต่างไหนอยู่ตรงไหน แล้วจัดคืนเมื่อจอกลับมา (ตื่นจากพักจอ / ปลดล็อก / ต่อจอใหม่)
 ///
-/// macOS ย้ายหน้าต่างไปกองจอเดียวตอนจอนอกดับ แล้วมักย้ายกลับไม่ครบตอนจอติด — กันจำผิดด้วยหลัก 3 ข้อ:
+/// macOS ย้ายหน้าต่างไปกองจอเดียวตอนจอนอกดับ แล้วมักย้ายกลับไม่ครบตอนจอติด — กันจำผิดด้วยหลัก 4 ข้อ:
 /// 1. จำแยกตาม "การจัดวางจอ" (จอเดียว / สองจอ …) ตำแหน่งตอนจอไม่ครบจึงไม่มีวันทับตำแหน่งตอนจอครบ
 /// 2. ระบุหน้าต่างด้วยตัวหน้าต่างเอง (AXUIElement) ไม่ใช่ชื่อหรือลำดับ จึงไม่สลับกันแม้ชื่อซ้ำ
-/// 3. หยุดจำตั้งแต่จอเริ่มเปลี่ยนจนจัดคืนเสร็จ ทิ้งภาพที่จอเปลี่ยนระหว่างอ่าน (ดู `keeps`)
-///    และทิ้งภาพที่เพิ่งจำก่อนจอเปลี่ยนไม่กี่วินาที (อาจจำตอนกำลังรวน)
+/// 3. จำทันทีหลังหน้าต่างถูกย้าย (ปล่อยเมาส์ / PuriTidy จัดให้) + ตามรอบ — ไม่รอสัญญาณจอพัก
+///    เพราะตอนสัญญาณนั้นมาถึง ระบบไม่ให้อ่านหน้าต่างแล้ว (อ่านได้ 0 บานทุกครั้ง — พักจอจริง 17 ธ.ค. 69)
+/// 4. หยุดจำตั้งแต่จอพัก/ล็อก หรือจอเริ่มเปลี่ยน จนจัดคืนเสร็จ และตอนจอเปลี่ยนกะทันหัน (ถอดสาย) ถอยไปใช้ภาพที่
+///    เก่ากว่า `rollback` วินาที (ภาพที่เพิ่งจำอาจจำตอนระบบเริ่มย้ายไปแล้ว) — ภาพล่าสุดตอนจอพัก/ล็อกไม่ถูกถอย
 final class WindowKeeper: NSObject {
     private struct Snapshot {
         var frames: [AXWindow: CGRect]
         var date: Date
-        /// จำตอนได้สัญญาณ "จอกำลังจะพัก/ล็อก" — เป็นภาพสุดท้ายก่อนจอดับจริง ไม่ทิ้งแม้เพิ่งจำ
-        var trusted: Bool
+        /// เป็นภาพล่าสุดตอนได้สัญญาณ "จอพัก/ล็อก" = ภาพสุดท้ายก่อนจอดับ ไม่ถูกถอยแม้เพิ่งจำ
+        var trusted = false
     }
 
-    private var snapshots: [String: (current: Snapshot, previous: Snapshot?)] = [:]
+    /// ภาพที่จำไว้ของแต่ละการจัดวางจอ เก่าไปใหม่ — เก็บภาพช่วง `rollback` วินาทีล่าสุด กับภาพล่าสุดที่เก่ากว่านั้นอีกหนึ่งภาพ
+    private var snapshots: [String: [Snapshot]] = [:]
     private var asleep = false
     private var locked = false
     /// จอเพิ่งเปลี่ยน ยังไม่ได้จัดคืน — ห้ามจำ (ตำแหน่งตอนนี้คือตำแหน่งที่ระบบย้ายมั่ว)
     private var pendingRestore = false
     private var generation = 0
     private var restoreWork: DispatchWorkItem?
+    private var moveWork: DispatchWorkItem?
+    private var mouseMonitor: Any?
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var loggedFirstCapture = false
     private let queue = DispatchQueue(label: "com.purivaro.puritidy.keeper", qos: .utility)
     private let log = Logger(subsystem: "com.purivaro.puritidy", category: "keeper")
 
-    /// จำซ้ำทุกกี่วินาทีตอนใช้งานปกติ (ตอนจอกำลังจะพักจำอีกรอบทันที)
+    /// จำซ้ำทุกกี่วินาที — เผื่อหน้าต่างที่ถูกย้ายโดยไม่ผ่านเมาส์หรือ PuriTidy (คีย์ลัดของแอปอื่น หน้าต่างเปิดใหม่)
     private let interval: TimeInterval = 30
+    /// รอหลังหน้าต่างถูกย้ายก่อนจำ — ให้พ้นการตั้งซ้ำของตัวย้าย (0.15 วิ) และของชุดการจัดวาง (0.4 วิ)
+    private let moveDelay: TimeInterval = 0.8
+    /// ตอนจอเปลี่ยนกะทันหัน ไม่เชื่อภาพที่จำภายในกี่วินาทีก่อนหน้า
+    private static let rollback: TimeInterval = 5
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
     /// รอให้จอนิ่งก่อนจัดคืน — จอนอกมักกลับมาทีละจอ
     private let settleDelay: TimeInterval = 2
 
@@ -62,6 +76,12 @@ final class WindowKeeper: NSObject {
         // (didChangeScreenParameters ของ AppKit ยิงตอน Dock เปลี่ยนขนาดด้วย และรวบเหตุการณ์ถอดแล้วต่อเร็ว ๆ เป็นครั้งเดียว)
         CGDisplayRegisterReconfigurationCallback(Self.reconfigured, Unmanaged.passUnretained(self).toOpaque())
 
+        // หน้าต่างถูกย้าย: PuriTidy จัดให้ (คีย์ลัด เมนู ลากชนขอบ ชุดการจัดวาง) หรือผู้ใช้ลาก/ย่อขยายเองแล้วปล่อยเมาส์
+        NotificationCenter.default.addObserver(self, selector: #selector(placed), name: .windowsPlaced, object: nil)
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            self?.windowsMoved("ปล่อยเมาส์")
+        }
+
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.capture() }
         timer.tolerance = interval / 3   // ให้ระบบรวบไปปลุกพร้อมงานอื่นได้
         RunLoop.main.add(timer, forMode: .common)
@@ -73,6 +93,10 @@ final class WindowKeeper: NSObject {
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers.removeAll()
         DistributedNotificationCenter.default().removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        mouseMonitor.map(NSEvent.removeMonitor)
+        mouseMonitor = nil
+        moveWork?.cancel()
         CGDisplayRemoveReconfigurationCallback(Self.reconfigured, Unmanaged.passUnretained(self).toOpaque())
         timer?.invalidate()
         timer = nil
@@ -98,16 +122,31 @@ final class WindowKeeper: NSObject {
         }
     }
 
-    /// จอกำลังจะพักหรือล็อก: จำภาพสุดท้ายไว้ก่อน แล้วหยุดจำจนกว่าจะกลับมา
+    /// จอพักหรือล็อกแล้ว: หยุดจำจนกว่าจะกลับมา — จำใหม่ตอนนี้ไม่ได้ (ระบบไม่ให้อ่านหน้าต่างแล้ว)
+    /// ภาพล่าสุดที่มีจึงเป็นภาพสุดท้ายก่อนดับ ล็อกไว้ไม่ให้ถูกถอยตอนจอตื่น
     private func goingDark(_ event: String, _ mark: (WindowKeeper) -> Void) {
         guard isEnabled else { return }
         log.notice("\(event, privacy: .public) · จอ \(Self.displaySignature(), privacy: .public)")
-        capture(trusted: true)
+        moveWork?.cancel()
+        for key in snapshots.keys where !(snapshots[key]?.isEmpty ?? true) {
+            snapshots[key]![snapshots[key]!.count - 1].trusted = true
+        }
         mark(self)
     }
 
+    @objc private func placed() { windowsMoved("PuriTidy จัด") }
+
+    /// หน้าต่างเพิ่งถูกย้าย: จำใหม่หลังนิ่งครู่หนึ่ง (ปล่อยเมาส์เกิดทุกคลิก จึงรวบเป็นครั้งเดียว)
+    private func windowsMoved(_ reason: String) {
+        guard isEnabled, !pendingRestore, !asleep, !locked else { return }
+        moveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.capture(reason) }
+        moveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + moveDelay, execute: work)
+    }
+
     /// จำตำแหน่งหน้าต่างทั้งหมดตอนนี้ ไว้กับการจัดวางจอปัจจุบัน
-    func capture(trusted: Bool = false, completion: (() -> Void)? = nil) {
+    func capture(_ reason: String = "ตามรอบ", completion: (() -> Void)? = nil) {
         guard isEnabled, AXIsProcessTrusted(), !pendingRestore, !asleep, !locked else {
             completion?()
             return
@@ -118,36 +157,43 @@ final class WindowKeeper: NSObject {
             .filter { $0.activationPolicy == .regular && !ignored.contains($0.bundleIdentifier ?? "") }
             .map(\.processIdentifier)
         // หน้าต่างที่เคยจำไว้แต่ไม่อยู่ในรายการรอบนี้ (เช่นอยู่อีก Desktop) — ถ้ายังมีตัวตนก็จำต่อ
-        let known = snapshots[signature].map { Array($0.current.frames.keys) } ?? []
+        let known = snapshots[signature]?.last.map { Array($0.frames.keys) } ?? []
         let started = Date()
         let generation = generation
         queue.async { [weak self] in
             var frames: [AXWindow: CGRect] = [:]
-            for window in pids.flatMap(AXWindow.all(pid:)) + known where frames[window] == nil {
+            for window in pids.flatMap({ AXWindow.all(pid: $0) }) + known where frames[window] == nil {
                 if let frame = window.frame, !window.isFullscreen { frames[window] = frame }
             }
-            let after = Self.displaySignature()
+            // จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
+            let stable = Self.displaySignature() == signature
             DispatchQueue.main.async {
                 defer { completion?() }
-                guard let self, self.isEnabled else { return }
-                let keep = Self.keeps(before: signature, after: after, trusted: trusted,
-                                      displaysChanged: self.pendingRestore || generation != self.generation)
-                guard keep, !frames.isEmpty else {
-                    // ภาพก่อนจอพักที่ถูกทิ้งต้องเห็นใน log — ไม่งั้นตื่นมาจัดคืนผิดแล้วไม่รู้ว่าเพราะอะไร
-                    if trusted {
-                        self.log.notice("ทิ้งภาพก่อนจอพัก/ล็อก · อ่านได้ \(frames.count) หน้าต่าง · จอ \(signature, privacy: .public) → \(after.isEmpty ? "(ดับหมด)" : after, privacy: .public)")
-                    }
-                    return
-                }
-                let snapshot = Snapshot(frames: frames, date: Date(), trusted: trusted)
-                self.snapshots[signature] = (snapshot, self.snapshots[signature]?.current)
-                if trusted || !self.loggedFirstCapture {
+                // จอพัก/ล็อกระหว่างอ่าน = อาจอ่านได้ไม่ครบ (ตอนนั้นระบบไม่ให้อ่านหน้าต่าง) ทิ้งเช่นกัน
+                // มีการจัดคืนเริ่มหลังเราเริ่มอ่าน (generation เปลี่ยน) = ที่อ่านมาอาจเป็นตำแหน่งก่อนจัดคืน ทิ้ง
+                guard let self, self.isEnabled, stable, !frames.isEmpty, generation == self.generation,
+                      !self.pendingRestore, !self.asleep, !self.locked else { return }
+                let now = Date()
+                var list = self.snapshots[signature] ?? []
+                list.append(Snapshot(frames: frames, date: now))
+                self.snapshots[signature] = Self.pruned(list.map(\.date), now: now).map { list[$0] }
+                let ms = Int(now.timeIntervalSince(started) * 1000)
+                if !self.loggedFirstCapture {
                     self.loggedFirstCapture = true
-                    let ms = Int(Date().timeIntervalSince(started) * 1000)
-                    self.log.notice("จำ \(frames.count) หน้าต่าง\(trusted ? " ก่อนจอพัก/ล็อก" : "", privacy: .public) · \(ms) ms · จอ \(signature, privacy: .public)")
+                    self.log.notice("จำ \(frames.count) หน้าต่าง · \(ms) ms · จอ \(signature, privacy: .public)")
+                } else {
+                    self.log.debug("จำ \(frames.count) หน้าต่าง · \(reason, privacy: .public) · \(ms) ms")
                 }
             }
         }
+    }
+
+    /// ภาพไหนควรเก็บต่อ (คืนลำดับใน `dates` ที่เรียงเก่าไปใหม่): ทุกภาพในช่วง `rollback` วินาทีล่าสุด
+    /// กับภาพล่าสุดที่เก่ากว่านั้นอีกหนึ่งภาพ — ภาพนั้นคือภาพที่ถอยไปใช้เมื่อจอเปลี่ยนกะทันหัน
+    static func pruned(_ dates: [Date], now: Date) -> [Int] {
+        let recent = dates.indices.filter { now.timeIntervalSince(dates[$0]) < rollback }
+        let older = dates.indices.last { now.timeIntervalSince(dates[$0]) >= rollback }
+        return (older.map { [$0] } ?? []) + recent
     }
 
     /// จอเปลี่ยน (ดับ ติด ถอด ต่อ ตื่น ปลดล็อก): หยุดจำ รอให้จอนิ่ง แล้วจัดคืนตามที่จำไว้สำหรับการจัดวางจอนั้น
@@ -159,10 +205,13 @@ final class WindowKeeper: NSObject {
         }
         pendingRestore = true
         generation += 1
-        // ภาพที่จำก่อนหน้านี้ไม่กี่วินาทีอาจจำตอนระบบเริ่มย้ายหน้าต่างไปแล้ว — ถอยไปใช้ภาพก่อนหน้า
-        let cutoff = Date().addingTimeInterval(-5)
-        for (signature, pair) in snapshots where !pair.current.trusted && pair.current.date > cutoff {
-            if let previous = pair.previous { snapshots[signature] = (previous, nil) }
+        moveWork?.cancel()
+        // ภาพที่จำก่อนหน้านี้ไม่กี่วินาทีอาจจำตอนระบบเริ่มย้ายหน้าต่างไปแล้ว — ถอยไปใช้ภาพที่เก่ากว่านั้น
+        // (ภาพล่าสุดตอนจอพัก/ล็อกไม่ถอย: ตั้งแต่ตอนนั้นไม่มีการจำอีก · ไม่มีภาพเก่ากว่าเลย = ใช้ภาพที่มี)
+        let cutoff = Date().addingTimeInterval(-Self.rollback)
+        for (signature, list) in snapshots {
+            let kept = list.filter { $0.trusted || $0.date <= cutoff }
+            if !kept.isEmpty { snapshots[signature] = kept }
         }
         restoreWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.restore() }
@@ -172,46 +221,40 @@ final class WindowKeeper: NSObject {
 
     /// ย้ายหน้าต่างที่ไม่อยู่ตรงที่จำไว้กลับที่เดิม
     func restore(completion: (() -> Void)? = nil) {
+        generation += 1   // การจำที่อ่านค้างอยู่ตอนนี้ต้องไม่มาทับหลังจัดคืน
         let generation = generation
         let signature = Self.displaySignature()
         func finish() {
             if generation == self.generation { pendingRestore = false }   // ถ้าจอเปลี่ยนอีกระหว่างนี้ ให้รอบใหม่เป็นคนปลด
             completion?()
         }
-        guard isEnabled, AXIsProcessTrusted(), let snapshot = snapshots[signature]?.current else {
+        guard isEnabled, AXIsProcessTrusted(), let snapshot = snapshots[signature]?.last else {
             log.notice("จอ \(signature, privacy: .public) · ยังไม่เคยจำตำแหน่งสำหรับการจัดวางจอนี้")
             return finish()
         }
         queue.async { [weak self] in
-            func pass() -> Int {
-                var moved = 0
+            func pass() -> [String] {
+                var moved: [String] = []
                 for (window, saved) in snapshot.frames {
                     guard let now = window.frame, !now.isClose(to: saved), !window.isFullscreen else { continue }
                     window.setFrame(saved)
-                    moved += 1
+                    moved.append(window.bundleID ?? "?")
                 }
                 return moved
             }
             let moved = pass()
-            if moved > 0 {
+            if !moved.isEmpty {
                 // บางแอปยังบีบขนาดตามจอที่หน้าต่างเพิ่งจากมา ตั้งซ้ำอีกรอบหลังย้ายเสร็จ (แบบเดียวกับตอนย้ายจอ)
                 Thread.sleep(forTimeInterval: 0.5)
                 _ = pass()
             }
             DispatchQueue.main.async {
-                self?.log.notice("จัดคืน \(moved) จาก \(snapshot.frames.count) หน้าต่าง · จอ \(signature, privacy: .public)")
+                // บอกด้วยว่าย้ายแอปไหน และใช้ภาพที่จำเมื่อไร — ถ้าจัดคืนผิด จะรู้ว่าภาพเก่าไปหรือเปล่า
+                let apps = moved.isEmpty ? "" : " (\(moved.sorted().joined(separator: ", ")))"
+                self?.log.notice("จัดคืน \(moved.count) จาก \(snapshot.frames.count) หน้าต่าง\(apps, privacy: .public) · ภาพเมื่อ \(Self.clock.string(from: snapshot.date), privacy: .public) · จอ \(signature, privacy: .public)")
                 finish()
             }
         }
-    }
-
-    /// ภาพที่อ่านมาควรเก็บไหม — `before`/`after` = การจัดวางจอตอนเริ่มอ่านและตอนอ่านเสร็จ
-    /// จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
-    /// ยกเว้นภาพก่อนจอพัก/ล็อกที่จอ "ดับหมด" ระหว่างอ่าน: ไม่มีจอเหลือให้ระบบย้ายหน้าต่างไป ตำแหน่งที่อ่านได้จึงยังเป็นของจริง
-    /// (จอพักจริงรายการจอว่างภายในเสี้ยววินาที ถ้าไม่ยกเว้น ภาพสุดท้ายก่อนจอดับจะถูกทิ้งทุกครั้ง — เจอ 17 ธ.ค. 69)
-    static func keeps(before: String, after: String, trusted: Bool, displaysChanged: Bool) -> Bool {
-        guard !displaysChanged, !before.isEmpty else { return false }
-        return after == before || (trusted && after.isEmpty)
     }
 
     /// การจัดวางจอตอนนี้ อ่านสดจาก CoreGraphics (ไม่รอ AppKit อัปเดต) เช่น "-3440,-214,3440x1440 0,0,1920x1080"
@@ -225,4 +268,9 @@ final class WindowKeeper: NSObject {
             .map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))x\(Int($0.height))" }
             .joined(separator: " ")
     }
+}
+
+extension Notification.Name {
+    /// PuriTidy เพิ่งย้ายหน้าต่าง (ตัวย้าย / ชุดการจัดวาง) — ตัวจำตำแหน่งใช้จำใหม่ทันที
+    static let windowsPlaced = Notification.Name("com.purivaro.puritidy.windowsPlaced")
 }
