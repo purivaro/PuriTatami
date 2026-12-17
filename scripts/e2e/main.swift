@@ -44,7 +44,9 @@ var failures = 0
 func send(_ action: String, wait: TimeInterval = 0.5) {
     let config = NSWorkspace.OpenConfiguration()
     config.activates = false
-    NSWorkspace.shared.open(URL(string: "puritidy://\(action)")!, configuration: config)
+    // ระบุ pid ของตัวเองเสมอ: ถ้าไม่ระบุ PuriTidy จะจัด "หน้าต่างที่ใช้งานอยู่" ซึ่งอาจเป็นของผู้ใช้ที่กำลังทำงาน
+    let query = ["snapshot", "restoreAll"].contains(action) ? "" : "?pid=\(ProcessInfo.processInfo.processIdentifier)"
+    NSWorkspace.shared.open(URL(string: "puritidy://\(action)\(query)")!, configuration: config)
     RunLoop.main.run(until: Date().addingTimeInterval(wait))
 }
 func check(_ label: String, _ want: CGRect) {
@@ -93,6 +95,18 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
         if areas.count == 2 { check("previousDisplay (กลับจอเดิม)", expected("rightThird", in: home)) }
         send("restore")
         check("restore (กลับขนาดก่อนจัดครั้งแรก แม้ผ่านอีกจอมา)", start)
+    }
+    // จำตำแหน่ง → ย้ายหน้าต่างเอง (เหมือนระบบย้ายตอนจอดับ) → สั่งจัดคืน
+    send("snapshot", wait: 1.5)
+    window.setFrame(window.frame.offsetBy(dx: 180, dy: -90).insetBy(dx: 40, dy: 30), display: true)
+    send("restoreAll", wait: 1.5)
+    check("จำแล้วจัดคืน (ย้ายในจอเดิม)", start)
+    if areas.count > 1 {
+        let other = areas.first { $0 != home }!
+        window.setFrame(flip(CGRect(x: other.minX + 60, y: other.minY + 60, width: 500, height: 400)), display: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        send("restoreAll", wait: 1.8)
+        check("จำแล้วจัดคืน (ถูกย้ายไปอีกจอ)", start)
     }
     print(failures == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน \(failures) ข้อ")
     exit(failures == 0 ? 0 : 1)

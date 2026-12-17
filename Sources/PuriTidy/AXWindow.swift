@@ -65,15 +65,30 @@ struct AXWindow: Hashable {
 
     /// หน้าต่างที่กำลังใช้งานของแอปที่อยู่หน้าสุด
     static func focused() -> AXWindow? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        NSWorkspace.shared.frontmostApplication.flatMap { focused(pid: $0.processIdentifier) }
+    }
+
+    /// หน้าต่างที่กำลังใช้งานของแอปนี้ (แอปไม่ต้องอยู่หน้าสุด)
+    static func focused(pid: pid_t) -> AXWindow? {
+        let ax = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(ax, 0.5)
         for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
             if let w = copy(ax, attribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
                 return AXWindow(element: w as! AXUIElement)
             }
         }
-        return nil
+        return all(pid: pid).first
+    }
+
+    /// หน้าต่างปกติทั้งหมดของแอปนี้ (ไม่รวมแผ่นเลื่อน กล่องเครื่องมือ และบานที่ย่อเก็บอยู่)
+    static func all(pid: pid_t) -> [AXWindow] {
+        let ax = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(ax, 0.3)   // แอปที่ค้างอยู่ไม่ควรทำให้เราค้างตาม
+        guard let list = copy(ax, kAXWindowsAttribute) as? [AXUIElement] else { return [] }
+        return list.filter {
+            (copy($0, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole
+                && (copy($0, kAXMinimizedAttribute) as? Bool) != true
+        }.map(AXWindow.init)
     }
 
     /// หน้าต่างที่อยู่ใต้จุดนี้ของจอ

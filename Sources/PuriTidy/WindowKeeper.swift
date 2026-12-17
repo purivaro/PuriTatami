@@ -1,0 +1,177 @@
+import AppKit
+import OSLog
+
+/// จำว่าหน้าต่างไหนอยู่ตรงไหน แล้วจัดคืนเมื่อจอกลับมา (ตื่นจากพักจอ / ปลดล็อก / ต่อจอใหม่)
+///
+/// macOS ย้ายหน้าต่างไปกองจอเดียวตอนจอนอกดับ แล้วมักย้ายกลับไม่ครบตอนจอติด — กันจำผิดด้วยหลัก 3 ข้อ:
+/// 1. จำแยกตาม "การจัดวางจอ" (จอเดียว / สองจอ …) ตำแหน่งตอนจอไม่ครบจึงไม่มีวันทับตำแหน่งตอนจอครบ
+/// 2. ระบุหน้าต่างด้วยตัวหน้าต่างเอง (AXUIElement) ไม่ใช่ชื่อหรือลำดับ จึงไม่สลับกันแม้ชื่อซ้ำ
+/// 3. หยุดจำตั้งแต่จอเริ่มเปลี่ยนจนจัดคืนเสร็จ และทิ้งภาพที่เพิ่งจำก่อนจอเปลี่ยนไม่กี่วินาที (อาจจำตอนกำลังรวน)
+final class WindowKeeper {
+    private struct Snapshot {
+        var frames: [AXWindow: CGRect]
+        var date: Date
+        /// จำตอนได้สัญญาณ "จอกำลังจะพัก/ล็อก" — เป็นภาพสุดท้ายก่อนจอดับจริง ไม่ทิ้งแม้เพิ่งจำ
+        var trusted: Bool
+    }
+
+    private var snapshots: [String: (current: Snapshot, previous: Snapshot?)] = [:]
+    private var asleep = false
+    private var locked = false
+    /// จอเพิ่งเปลี่ยน ยังไม่ได้จัดคืน — ห้ามจำ (ตำแหน่งตอนนี้คือตำแหน่งที่ระบบย้ายมั่ว)
+    private var pendingRestore = false
+    private var generation = 0
+    private var restoreWork: DispatchWorkItem?
+    private var timer: Timer?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var loggedFirstCapture = false
+    private let queue = DispatchQueue(label: "com.purivaro.puritidy.keeper", qos: .utility)
+    private let log = Logger(subsystem: "com.purivaro.puritidy", category: "keeper")
+
+    /// จำซ้ำทุกกี่วินาทีตอนใช้งานปกติ (ตอนจอกำลังจะพักจำอีกรอบทันที)
+    private let interval: TimeInterval = 30
+    /// รอให้จอนิ่งก่อนจัดคืน — จอนอกมักกลับมาทีละจอ
+    private let settleDelay: TimeInterval = 2
+
+    var isEnabled = false {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            isEnabled ? start() : stop()
+        }
+    }
+
+    private func start() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        func on(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping () -> Void) {
+            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in handler() }))
+        }
+        on(workspace, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.goingDark { $0.asleep = true } }
+        on(workspace, NSWorkspace.willSleepNotification) { [weak self] in self?.goingDark { $0.asleep = true } }
+        on(distributed, .init("com.apple.screenIsLocked")) { [weak self] in self?.goingDark { $0.locked = true } }
+        on(workspace, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.asleep = false; self?.displaysChanged() }
+        on(workspace, NSWorkspace.didWakeNotification) { [weak self] in self?.asleep = false; self?.displaysChanged() }
+        on(distributed, .init("com.apple.screenIsUnlocked")) { [weak self] in self?.locked = false; self?.displaysChanged() }
+        on(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.displaysChanged() }
+
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.capture() }
+        timer.tolerance = interval / 3   // ให้ระบบรวบไปปลุกพร้อมงานอื่นได้
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        capture()
+    }
+
+    private func stop() {
+        observers.forEach { $0.0.removeObserver($0.1) }
+        observers.removeAll()
+        timer?.invalidate()
+        timer = nil
+        restoreWork?.cancel()
+        snapshots.removeAll()
+        pendingRestore = false
+    }
+
+    /// จอกำลังจะพักหรือล็อก: จำภาพสุดท้ายไว้ก่อน แล้วหยุดจำจนกว่าจะกลับมา
+    private func goingDark(_ mark: (WindowKeeper) -> Void) {
+        capture(trusted: true)
+        mark(self)
+    }
+
+    /// จำตำแหน่งหน้าต่างทั้งหมดตอนนี้ ไว้กับการจัดวางจอปัจจุบัน
+    func capture(trusted: Bool = false, completion: (() -> Void)? = nil) {
+        guard isEnabled, AXIsProcessTrusted(), !pendingRestore, !asleep, !locked else {
+            completion?()
+            return
+        }
+        let signature = Self.displaySignature()
+        let ignored = Set(Settings.shared.ignored)
+        let pids = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !ignored.contains($0.bundleIdentifier ?? "") }
+            .map(\.processIdentifier)
+        // หน้าต่างที่เคยจำไว้แต่ไม่อยู่ในรายการรอบนี้ (เช่นอยู่อีก Desktop) — ถ้ายังมีตัวตนก็จำต่อ
+        let known = snapshots[signature].map { Array($0.current.frames.keys) } ?? []
+        let started = Date()
+        queue.async { [weak self] in
+            var frames: [AXWindow: CGRect] = [:]
+            for window in pids.flatMap(AXWindow.all(pid:)) + known where frames[window] == nil {
+                if let frame = window.frame, !window.isFullscreen { frames[window] = frame }
+            }
+            // จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
+            let stable = Self.displaySignature() == signature
+            DispatchQueue.main.async {
+                defer { completion?() }
+                guard let self, self.isEnabled, stable, !frames.isEmpty, !self.pendingRestore else { return }
+                let snapshot = Snapshot(frames: frames, date: Date(), trusted: trusted)
+                self.snapshots[signature] = (snapshot, self.snapshots[signature]?.current)
+                if trusted || !self.loggedFirstCapture {
+                    self.loggedFirstCapture = true
+                    let ms = Int(Date().timeIntervalSince(started) * 1000)
+                    self.log.notice("จำ \(frames.count) หน้าต่าง\(trusted ? " ก่อนจอพัก/ล็อก" : "", privacy: .public) · \(ms) ms · จอ \(signature, privacy: .public)")
+                }
+            }
+        }
+    }
+
+    /// จอเปลี่ยน (ดับ ติด ถอด ต่อ ตื่น ปลดล็อก): หยุดจำ รอให้จอนิ่ง แล้วจัดคืนตามที่จำไว้สำหรับการจัดวางจอนั้น
+    private func displaysChanged() {
+        guard isEnabled else { return }
+        pendingRestore = true
+        generation += 1
+        // ภาพที่จำก่อนหน้านี้ไม่กี่วินาทีอาจจำตอนระบบเริ่มย้ายหน้าต่างไปแล้ว — ถอยไปใช้ภาพก่อนหน้า
+        let cutoff = Date().addingTimeInterval(-5)
+        for (signature, pair) in snapshots where !pair.current.trusted && pair.current.date > cutoff {
+            if let previous = pair.previous { snapshots[signature] = (previous, nil) }
+        }
+        restoreWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.restore() }
+        restoreWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay, execute: work)
+    }
+
+    /// ย้ายหน้าต่างที่ไม่อยู่ตรงที่จำไว้กลับที่เดิม
+    func restore(completion: (() -> Void)? = nil) {
+        let generation = generation
+        let signature = Self.displaySignature()
+        func finish() {
+            if generation == self.generation { pendingRestore = false }   // ถ้าจอเปลี่ยนอีกระหว่างนี้ ให้รอบใหม่เป็นคนปลด
+            completion?()
+        }
+        guard isEnabled, AXIsProcessTrusted(), let snapshot = snapshots[signature]?.current else {
+            log.notice("จอ \(signature, privacy: .public) · ยังไม่เคยจำตำแหน่งสำหรับการจัดวางจอนี้")
+            return finish()
+        }
+        queue.async { [weak self] in
+            func pass() -> Int {
+                var moved = 0
+                for (window, saved) in snapshot.frames {
+                    guard let now = window.frame, !now.isClose(to: saved), !window.isFullscreen else { continue }
+                    window.setFrame(saved)
+                    moved += 1
+                }
+                return moved
+            }
+            let moved = pass()
+            if moved > 0 {
+                // บางแอปยังบีบขนาดตามจอที่หน้าต่างเพิ่งจากมา ตั้งซ้ำอีกรอบหลังย้ายเสร็จ (แบบเดียวกับตอนย้ายจอ)
+                Thread.sleep(forTimeInterval: 0.5)
+                _ = pass()
+            }
+            DispatchQueue.main.async {
+                self?.log.notice("จัดคืน \(moved) จาก \(snapshot.frames.count) หน้าต่าง · จอ \(signature, privacy: .public)")
+                finish()
+            }
+        }
+    }
+
+    /// การจัดวางจอตอนนี้ อ่านสดจาก CoreGraphics (ไม่รอ AppKit อัปเดต) เช่น "-3440,-214,3440x1440 0,0,1920x1080"
+    static func displaySignature() -> String {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &ids, &count)
+        return ids.prefix(Int(count)).map(CGDisplayBounds)
+            .sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
+            .map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))x\(Int($0.height))" }
+            .joined(separator: " ")
+    }
+}

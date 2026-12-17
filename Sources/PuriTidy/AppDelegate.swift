@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let mover = WindowMover()
     private let hotkeys = HotkeyCenter()
     private lazy var drag = DragSnapper(mover: mover)
+    private let keeper = WindowKeeper()
     private var statusMenu: StatusMenu?
     private var subscriptions = Set<AnyCancellable>()
     /// คีย์ลัดชุดที่ลงทะเบียนอยู่ตอนนี้ (nil = ไม่ได้ลงทะเบียน) — กันลงทะเบียนซ้ำโดยไม่จำเป็น
@@ -42,10 +43,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// `puritidy://leftHalf` — ให้สคริปต์หรือแอปอื่นสั่งจัดหน้าต่างได้
+    /// ให้สคริปต์หรือแอปอื่นสั่งได้: `puritidy://leftHalf` จัดหน้าต่างที่ใช้งานอยู่
+    /// `puritidy://leftHalf?pid=1234` จัดหน้าต่างของแอปนั้นโดยไม่ต้องอยู่หน้าสุด
+    /// `puritidy://snapshot` จำตำแหน่งหน้าต่างทั้งหมดเดี๋ยวนี้ · `puritidy://restoreAll` จัดคืนตามที่จำไว้
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "puritidy" {
-            if let action = TidyAction(rawValue: url.host ?? "") { mover.perform(action) }
+            switch url.host ?? "" {
+            case "snapshot": keeper.capture()
+            case "restoreAll": keeper.restore()
+            case let name:
+                guard let action = TidyAction(rawValue: name) else { continue }
+                let pid = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "pid" }?.value.flatMap { pid_t($0) }
+                if let pid {
+                    // ระบุแอปมาแล้วต้องเป็นแอปนั้นเท่านั้น หาไม่เจอห้ามไปจัดหน้าต่างอื่นแทน
+                    guard let window = AXWindow.focused(pid: pid) else { continue }
+                    mover.perform(action, on: window)
+                } else {
+                    mover.perform(action)
+                }
+            }
         }
     }
 
@@ -61,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             })
         }
         drag.isEnabled = settings.dragEnabled && !settings.paused
+        keeper.isEnabled = settings.keepWindows
         statusMenu?.refreshIcon()
     }
 }
