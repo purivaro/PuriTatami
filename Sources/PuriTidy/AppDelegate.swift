@@ -51,6 +51,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch url.host ?? "" {
             case "snapshot": keeper.capture()
             case "restoreAll": keeper.restore()
+            // ชุดที่บันทึกไว้ ระบุด้วยชื่อ: puritidy://saveLayout?name=งาน (บันทึก/ทับ) · layout?name=งาน (เรียกคืน) · deleteLayout?name=งาน
+            case "saveLayout", "layout", "deleteLayout":
+                let layouts = LayoutStore.shared
+                guard let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "name" })?.value, !name.isEmpty else { continue }
+                let existing = layouts.items.first { $0.name == name }
+                switch (url.host, existing) {
+                case ("saveLayout", let existing?): layouts.overwrite(existing.id)
+                case ("saveLayout", nil): layouts.saveCurrent(name: name)
+                case ("layout", let existing?): layouts.restore(existing)
+                case ("deleteLayout", let existing?): layouts.delete(existing.id)
+                default: NSSound.beep()
+                }
             case let name:
                 guard let action = TidyAction(rawValue: name) else { continue }
                 let pid = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -88,7 +101,8 @@ enum Windows {
     private static var settings: NSWindow?
     private static var onboarding: NSWindow?
 
-    static func showSettings() {
+    static func showSettings(tab: SettingsNav.Tab? = nil) {
+        if let tab { SettingsNav.shared.tab = tab }
         if settings == nil { settings = make(title: "ตั้งค่า PuriTidy", SettingsView()) }
         present(settings)
     }

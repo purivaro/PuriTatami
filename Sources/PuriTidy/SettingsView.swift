@@ -3,16 +3,131 @@ import SwiftUI
 import TidyCore
 import UniformTypeIdentifiers
 
+/// แท็บที่เปิดอยู่ของหน้าตั้งค่า — แยกออกมาเพื่อให้เมนูสั่งเปิดตรงไปที่แท็บได้
+final class SettingsNav: ObservableObject {
+    enum Tab { case general, shortcuts, layouts, ignored }
+    static let shared = SettingsNav()
+    @Published var tab = Tab.general
+}
+
 struct SettingsView: View {
+    @ObservedObject private var nav = SettingsNav.shared
+
     var body: some View {
-        TabView {
-            GeneralTab().tabItem { Label("ทั่วไป", systemImage: "gearshape") }
-            ShortcutsTab().tabItem { Label("คีย์ลัด", systemImage: "keyboard") }
-            IgnoredTab().tabItem { Label("แอปที่ยกเว้น", systemImage: "nosign") }
+        TabView(selection: $nav.tab) {
+            GeneralTab().tabItem { Label("ทั่วไป", systemImage: "gearshape") }.tag(SettingsNav.Tab.general)
+            ShortcutsTab().tabItem { Label("คีย์ลัด", systemImage: "keyboard") }.tag(SettingsNav.Tab.shortcuts)
+            LayoutsTab().tabItem { Label("การจัดวาง", systemImage: "rectangle.3.group") }.tag(SettingsNav.Tab.layouts)
+            IgnoredTab().tabItem { Label("แอปที่ยกเว้น", systemImage: "nosign") }.tag(SettingsNav.Tab.ignored)
         }
         .frame(width: 540, height: 600)
         .onAppear { SystemStatus.shared.startWatching() }
         .onDisappear { SystemStatus.shared.stopWatching() }
+    }
+}
+
+// MARK: - การจัดวางที่บันทึกไว้
+
+struct LayoutsTab: View {
+    @ObservedObject private var layouts = LayoutStore.shared
+    @State private var message: String?
+    @State private var deleting: SavedLayout?
+    @State private var overwriting: SavedLayout?
+    @FocusState private var focused: UUID?
+
+    private let noPermission = "ยังไม่ได้รับสิทธิ์ควบคุมหน้าต่าง (Accessibility)"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if layouts.items.isEmpty {
+                ContentUnavailableView {
+                    Label("ยังไม่มีการจัดวางที่บันทึกไว้", systemImage: "rectangle.3.group")
+                } description: {
+                    Text("จัดหน้าต่างของทุกแอปให้เข้าที่ แล้วบันทึกไว้เป็นชุด\nเรียกคืนได้ทุกเมื่อจากเมนูหรือหน้านี้")
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Form {
+                    Section {
+                        ForEach($layouts.items) { $layout in row($layout) }
+                    } footer: {
+                        Text("เรียกคืน = ย้ายหน้าต่างของแอปที่เปิดอยู่ไปตามที่บันทึก (ไม่เปิดแอปให้) · แอปที่มีหลายหน้าต่างจับคู่ตามชื่อหน้าต่างก่อน แล้วตามลำดับ")
+                    }
+                }
+                .formStyle(.grouped)
+            }
+
+            Divider()
+            HStack(spacing: 12) {
+                if let message {
+                    Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Button("บันทึกการจัดวางตอนนี้") {
+                    message = layouts.saveCurrent() == nil
+                        ? (AXIsProcessTrusted() ? "ไม่มีหน้าต่างเปิดอยู่ให้บันทึก" : noPermission)
+                        : "บันทึกแล้ว ตั้งชื่อได้เลย"
+                }
+                .fixedSize()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .onAppear { focused = layouts.justAdded }
+        .onChange(of: layouts.justAdded) { _, id in focused = id }
+        .confirmationDialog("ลบ “\(deleting?.name ?? "")”?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("ลบ", role: .destructive) {
+                if let deleting { layouts.delete(deleting.id) }
+                message = nil
+            }
+            Button("ยกเลิก", role: .cancel) {}
+        } message: {
+            Text("ลบเฉพาะชุดที่บันทึกไว้ หน้าต่างที่เปิดอยู่ไม่ถูกแตะ")
+        }
+        .confirmationDialog("บันทึกทับ “\(overwriting?.name ?? "")”?", isPresented: Binding(
+            get: { overwriting != nil }, set: { if !$0 { overwriting = nil } })) {
+            Button("บันทึกทับ") {
+                guard let overwriting else { return }
+                message = layouts.overwrite(overwriting.id)
+                    ? "บันทึกทับ “\(overwriting.name)” แล้ว"
+                    : (AXIsProcessTrusted() ? "ไม่มีหน้าต่างเปิดอยู่ให้บันทึก" : noPermission)
+            }
+            Button("ยกเลิก", role: .cancel) {}
+        } message: {
+            Text("ตำแหน่งที่บันทึกไว้เดิมจะถูกแทนด้วยการจัดวางตอนนี้")
+        }
+    }
+
+    private func row(_ layout: Binding<SavedLayout>) -> some View {
+        let value = layout.wrappedValue
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("ชื่อชุด", text: layout.name, prompt: Text("ตั้งชื่อชุดนี้").foregroundStyle(.tertiary))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.leading)
+                    .fontWeight(.medium)
+                    .focused($focused, equals: value.id)
+                Text("\(value.windows.count) หน้าต่าง · \(value.appNames.joined(separator: ", "))")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 12)
+            Button("เรียกคืน") { message = layouts.restore(value)?.summary ?? noPermission }
+            Menu {
+                Button("บันทึกทับด้วยการจัดวางตอนนี้") { overwriting = value }
+                Button("ลบ", role: .destructive) { deleting = value }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("บันทึกทับ หรือลบชุดนี้")
+        }
     }
 }
 

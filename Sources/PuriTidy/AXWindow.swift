@@ -25,6 +25,8 @@ struct AXWindow: Hashable {
         return CGRect(origin: point, size: size)
     }
 
+    var title: String { Self.copy(element, kAXTitleAttribute) as? String ?? "" }
+
     var isFullscreen: Bool { (Self.copy(element, "AXFullScreen") as? Bool) == true }
 
     var isResizable: Bool {

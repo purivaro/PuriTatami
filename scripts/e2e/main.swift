@@ -45,7 +45,8 @@ func send(_ action: String, wait: TimeInterval = 0.5) {
     let config = NSWorkspace.OpenConfiguration()
     config.activates = false
     // ระบุ pid ของตัวเองเสมอ: ถ้าไม่ระบุ PuriTidy จะจัด "หน้าต่างที่ใช้งานอยู่" ซึ่งอาจเป็นของผู้ใช้ที่กำลังทำงาน
-    let query = ["snapshot", "restoreAll"].contains(action) ? "" : "?pid=\(ProcessInfo.processInfo.processIdentifier)"
+    let query = action.contains("?") || ["snapshot", "restoreAll"].contains(action)
+        ? "" : "?pid=\(ProcessInfo.processInfo.processIdentifier)"
     NSWorkspace.shared.open(URL(string: "puritidy://\(action)\(query)")!, configuration: config)
     RunLoop.main.run(until: Date().addingTimeInterval(wait))
 }
@@ -108,6 +109,20 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
         send("restoreAll", wait: 1.8)
         check("จำแล้วจัดคืน (ถูกย้ายไปอีกจอ)", start)
     }
+    // ชุดที่บันทึกไว้: บันทึก → ย้ายหน้าต่างเอง → เรียกคืนด้วยชื่อ → ลบชุดทดสอบทิ้ง
+    let layout = "e2e-\(ProcessInfo.processInfo.processIdentifier)"
+    send("saveLayout?name=\(layout)", wait: 1.2)
+    window.setFrame(window.frame.offsetBy(dx: -120, dy: 60).insetBy(dx: 50, dy: 40), display: true)
+    send("layout?name=\(layout)", wait: 1.5)
+    check("บันทึกชุดแล้วเรียกคืน (ย้ายในจอเดิม)", start)
+    if areas.count > 1 {
+        let other = areas.first { $0 != home }!
+        window.setFrame(flip(CGRect(x: other.minX + 80, y: other.minY + 80, width: 520, height: 380)), display: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        send("layout?name=\(layout)", wait: 1.8)
+        check("บันทึกชุดแล้วเรียกคืน (ถูกย้ายไปอีกจอ)", start)
+    }
+    send("deleteLayout?name=\(layout)", wait: 0.6)
     print(failures == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน \(failures) ข้อ")
     exit(failures == 0 ? 0 : 1)
 }

@@ -48,6 +48,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
         }
 
+        let saved = NSMenuItem(title: "การจัดวางที่บันทึกไว้", action: nil, keyEquivalent: "")
+        saved.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: nil)
+        saved.submenu = NSMenu()
+        for layout in LayoutStore.shared.items {
+            let entry = add(to: saved.submenu!, layout.name.isEmpty ? "(ยังไม่ได้ตั้งชื่อ)" : layout.name,
+                            #selector(restoreLayout(_:)))
+            entry.representedObject = layout.id
+            entry.toolTip = "\(layout.windows.count) หน้าต่าง · \(layout.appNames.joined(separator: ", "))"
+        }
+        if !LayoutStore.shared.items.isEmpty { saved.submenu?.addItem(.separator()) }
+        add(to: saved.submenu!, "บันทึกการจัดวางตอนนี้…", #selector(saveLayout))
+        add(to: saved.submenu!, "จัดการชุดที่บันทึกไว้…", #selector(showLayouts))
+        menu.addItem(saved)
+        menu.addItem(.separator())
+
         let pause = add(to: menu, "หยุดชั่วคราว", #selector(togglePause))
         pause.state = Settings.shared.paused ? .on : .off
         menu.addItem(.separator())
@@ -80,6 +95,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         perform(action)
     }
 
+    @objc private func restoreLayout(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let layout = LayoutStore.shared.items.first(where: { $0.id == id }) else { return }
+        if LayoutStore.shared.restore(layout) == nil { Windows.showOnboarding() }
+    }
+
+    /// บันทึกแล้วเปิดหน้าตั้งค่าที่แท็บการจัดวาง ให้ตั้งชื่อชุดใหม่ได้ทันที
+    @objc private func saveLayout() {
+        guard AXIsProcessTrusted() else { return Windows.showOnboarding() }
+        if LayoutStore.shared.saveCurrent() == nil { NSSound.beep() }
+        Windows.showSettings(tab: .layouts)
+    }
+
+    @objc private func showLayouts() { Windows.showSettings(tab: .layouts) }
     @objc private func togglePause() { Settings.shared.paused.toggle() }
     @objc private func showSettings() { Windows.showSettings() }
     @objc private func showOnboarding() { Windows.showOnboarding() }

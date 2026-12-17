@@ -50,6 +50,29 @@ final class ScreenTests: XCTestCase {
         try snapshot(IgnoredTab(), "05-settings-ignored", size: tab)
     }
 
+    func testLayoutsTab() throws {
+        let store = LayoutStore.shared
+        let before = store.items
+        defer { store.items = before }
+        store.items = []
+        try snapshot(LayoutsTab(), "06-settings-layouts-empty", size: tab)
+        let screen = CGRect(x: 0, y: 0, width: 3440, height: 1440)
+        func window(_ app: String, _ title: String) -> SavedLayout.Window {
+            .init(app: "com.example.\(app)", appName: app, title: title,
+                  frame: CGRect(x: 0, y: 30, width: 1147, height: 1320), screen: screen, screenIndex: 0)
+        }
+        store.items = [
+            SavedLayout(name: "เขียนโค้ด", windows: [window("Xcode", "PuriTidy"), window("Terminal", "zsh"),
+                                                    window("Safari", "Docs"), window("Safari", "GitHub")]),
+            SavedLayout(name: "ประชุมออนไลน์", windows: [window("Zoom", "Meeting"), window("Notes", "บันทึกประชุม")]),
+            SavedLayout(name: "", windows: [window("Finder", "Dev"), window("Preview", "a.pdf"), window("Mail", "Inbox"),
+                                           window("Calendar", "ธันวาคม"), window("Music", "Music"),
+                                           window("Photos", "Photos"), window("Messages", "Messages")]),
+        ]
+        try snapshot(LayoutsTab(), "07-settings-layouts", size: tab)
+        try snapshot(LayoutsTab(), "07-settings-layouts", size: tab, dark: true)
+    }
+
     /// เมนูบนแถบเมนู: มีครบทุก action และแสดงคีย์ลัดตั้งต้นถูกปุ่ม
     func testStatusMenuListsEveryActionWithItsShortcut() {
         _ = NSApplication.shared
