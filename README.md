@@ -51,6 +51,9 @@ macOS ผูกสิทธิ์ Accessibility กับลายเซ็น�
 - มีใบรับรอง: อนุญาตครั้งเดียว build ใหม่กี่รอบสิทธิ์ก็อยู่
 - ad-hoc: **ทุกครั้งที่ build ใหม่ สิทธิ์หลุด** ต้องเข้า Accessibility ลบ PuriTidy ออกด้วยปุ่ม − แล้วเพิ่ม/เปิดใหม่
 - สร้างใบรับรอง: Xcode → Settings → Accounts → ล็อกอิน → Manage Certificates… → + → Apple Development
+- ใบรับรองขึ้นใน Keychain แต่ `security find-identity -v -p codesigning` ได้ 0 และมี `CSSMERR_TP_NOT_TRUSTED` = เครื่องขาดใบรับรองกลาง **Apple WWDR G3** — ดาวน์โหลด `AppleWWDRCAG3.cer` จาก www.apple.com/certificateauthority แล้วเพิ่มลง login keychain (เจอจริงบน Mac Studio 17 ธ.ค. 69)
+- เปลี่ยนวิธีเซ็น (ad-hoc → ใบรับรอง หรือเปลี่ยนใบ): สวิตช์เดิมใน Accessibility ยังเปิดอยู่แต่ใช้ไม่ได้ ต้องลบรายการ PuriTidy ออกก่อนแล้วเพิ่ม `/Applications/PuriTidy.app` ใหม่
+- ตรวจว่ารุ่นที่รันอยู่ได้สิทธิ์และคีย์ลัดครบ: `log show --last 5m --predicate 'subsystem == "com.purivaro.puritidy"'` → บรรทัด `เริ่มทำงาน · Accessibility true · คีย์ลัด 18/18`
 - จะแจกให้เครื่องอื่นต้องเซ็นด้วย Developer ID แล้ว notarize (ยังไม่ได้ทำสคริปต์ส่วนนี้) · ขึ้น Mac App Store ไม่ได้ เพราะแอปที่คุมหน้าต่างแอปอื่นอยู่ใน sandbox ไม่ได้
 
 ## ทดสอบ

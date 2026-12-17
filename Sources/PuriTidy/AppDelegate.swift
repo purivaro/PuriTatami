@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import OSLog
 import SwiftUI
 import TidyCore
 
@@ -27,6 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.apply() }
             .store(in: &subscriptions)
         apply()
+        // บรรทัดเดียวที่บอกได้ว่ารุ่นที่รันอยู่ได้สิทธิ์และคีย์ลัดครบหรือไม่ (ดูด้วย log show --predicate 'subsystem == "com.purivaro.puritidy"')
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        Logger(subsystem: "com.purivaro.puritidy", category: "app").notice(
+            "PuriTidy \(version, privacy: .public) เริ่มทำงาน · Accessibility \(AXIsProcessTrusted()) · คีย์ลัด \(self.hotkeys.count)/\(self.settings.shortcuts.count)")
 
         if !settings.onboarded || !AXIsProcessTrusted() { Windows.showOnboarding() }
     }

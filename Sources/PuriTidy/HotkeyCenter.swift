@@ -9,6 +9,9 @@ final class HotkeyCenter {
     private var installed = false
     private let log = Logger(subsystem: "com.purivaro.puritidy", category: "hotkeys")
 
+    /// จำนวนคีย์ลัดที่ลงทะเบียนสำเร็จอยู่ตอนนี้
+    var count: Int { refs.count }
+
     /// ยกเลิกชุดเดิมทั้งหมดแล้วลงทะเบียนชุดใหม่
     func set(_ bindings: [(shortcut: Shortcut, handler: () -> Void)]) {
         refs.forEach { UnregisterEventHotKey($0) }
