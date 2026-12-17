@@ -160,6 +160,17 @@ struct GeneralTab: View {
                     Text("จำตำแหน่งหน้าต่าง")
                     Text("จัดหน้าต่างคืนที่เดิมเมื่อจอกลับมาจากพักจอ ปลดล็อก หรือต่อจอใหม่")
                 }
+                Toggle(isOn: $settings.keepDesktops) {
+                    Text("พากลับ Desktop เดิมด้วย")
+                    Text("ถ้าหน้าต่างถูกย้ายมากองรวมกันบน Desktop เดียว PuriTidy จะจับแถบชื่อแล้วพากลับทีละบาน ระหว่างนั้นหน้าจอสลับ Desktop และเมาส์ถูกใช้ครู่หนึ่ง ขยับเมาส์เพื่อหยุดได้")
+                }
+                .disabled(!settings.keepWindows)
+                if settings.keepWindows, settings.keepDesktops, !Spaces.arrowShortcutsEnabled {
+                    Label("ต้องเปิดคีย์ลัด “เลื่อนไปทางซ้าย/ขวาหนึ่ง Space” (⌃← ⌃→) ใน การตั้งค่าระบบ › แป้นพิมพ์ › ปุ่มลัดแป้นพิมพ์ › Mission Control",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
             }
 
             Section("ระยะห่าง") {

@@ -48,6 +48,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
         }
 
+        let waiting = WindowKeeper.shared.waiting.count
+        if waiting > 0 {
+            let back = add(to: menu, "พา \(waiting) หน้าต่างกลับ Desktop เดิม", #selector(bringBack))
+            back.image = NSImage(systemSymbolName: "arrow.uturn.backward.square", accessibilityDescription: nil)
+            back.toolTip = "หน้าต่างที่ถูกย้ายมากองรวมกันและยังไม่ได้พากลับ — ระหว่างพา หน้าจอจะสลับ Desktop และเมาส์ถูกใช้ครู่หนึ่ง"
+            menu.addItem(.separator())
+        }
+
         let saved = NSMenuItem(title: "การจัดวางที่บันทึกไว้", action: nil, keyEquivalent: "")
         saved.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: nil)
         saved.submenu = NSMenu()
@@ -111,6 +119,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func showLayouts() { Windows.showSettings(tab: .layouts) }
+    @objc private func bringBack() { WindowKeeper.shared.bringBack() }
     @objc private func togglePause() { Settings.shared.paused.toggle() }
     @objc private func showSettings() { Windows.showSettings() }
     @objc private func showOnboarding() { Windows.showOnboarding() }

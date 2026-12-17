@@ -1,0 +1,45 @@
+#!/bin/zsh
+# ทดสอบการพาหน้าต่างข้าม Desktop กับ PuriTidy ที่เปิดอยู่จริง (ราว 40 วินาที)
+# ใช้หน้าต่างทดสอบของตัวเอง "PuriTidy Space Test" ไม่แตะหน้าต่างอื่น — แต่ PuriTidy จะใช้เมาส์เอง และจอที่ทดสอบจะสลับ
+# Desktop ให้เห็น: ระหว่างรัน อย่าแตะเมาส์ (ขยับเมาส์ = PuriTidy หยุดพา แล้วข้อนั้นไม่ผ่าน)
+# ต้องมี: จอที่ทดสอบมี Desktop อย่างน้อย 2 อัน และกำลังเปิด Desktop 1 · คีย์ลัด ⌃← ⌃→ ของ Mission Control เปิดอยู่
+# ใช้: scripts/e2e-desktops.sh [x y]   — มุมบนซ้ายของหน้าต่างทดสอบ (เลือกจอที่จะทดสอบ) ไม่ใส่ = 600 300 บนจอหลัก
+set -uo pipefail
+cd "$(dirname "$0")/.."
+pgrep -x PuriTidy >/dev/null || { echo "PuriTidy ยังไม่ได้เปิด"; exit 2; }
+B=.build/e2e-desktops
+mkdir -p $B
+swiftc -O scripts/e2e-desktops/holder.swift -o $B/holder || exit 2
+swiftc -O scripts/e2e-desktops/probe.swift -o $B/probe || exit 2
+X=${1:-600} Y=${2:-300}
+fail=0
+# บรรทัดของหน้าต่างทดสอบจากตัวอ่าน เช่น "จอ2-D2  holder  3700,300 460x312" (มี * = Desktop นั้นกำลังเปิดอยู่)
+win() { $B/probe $H | tail -n +3 | tr '\n' ' '; }
+check() {   # check <คำอธิบาย> <ข้อความที่ต้องพบ> [<ข้อความที่ต้องไม่พบ>]
+  local got="$(win)"
+  if [[ "$got" == *"$2"* && ( -z "${3:-}" || "$got" != *"$3"* ) ]]; then echo "ok    $1 · $got"
+  else echo "FAIL  $1 · ได้ $got"; fail=$((fail+1)); fi
+}
+$B/holder 60 $X $Y & H=$!
+trap 'kill $H 2>/dev/null' EXIT
+sleep 2.5
+check "เปิดบน Desktop 1 ที่กำลังเปิดอยู่" "-D1*  holder  $X,$Y"
+# ไม่ได้อยู่ตรงที่ตั้งใจ (จอนั้นเปิดแอปเต็มจอหรือ Desktop อื่นอยู่ หน้าต่างจึงไปโผล่ที่อื่น) = ข้อถัดไปไม่มีความหมาย
+# และจะไปสลับจอที่ผู้ใช้กำลังใช้ — เลิกตรงนี้ (เจอจริง 17 ธ.ค. 69)
+[[ $fail == 0 ]] || { echo "เลิกทดสอบ: จอที่จะทดสอบต้องเปิด Desktop 1 อยู่"; exit 1; }
+
+open -g "puritidy://moveToDesktop?pid=$H&desktop=2"; sleep 6
+check "สั่งพาไป Desktop 2: หน้าต่างไปถึง จอกลับมา Desktop 1 ตำแหน่งเท่าเดิม" "-D2  holder  $X,$Y" "D2*"
+
+for round in 1 2; do
+  open -g "puritidy://snapshot"; sleep 2.5
+  kill -USR1 $H; sleep 2      # หน้าต่างย้ายตัวเองมา Desktop ที่เปิดอยู่ = เลียนแบบระบบย้ายมากองรวมตอนจอหาย
+  check "รอบ $round: ถูกย้ายมากอง Desktop 1" "-D1*  holder"
+  open -g "puritidy://restoreAll"; sleep 8
+  check "รอบ $round: จัดคืนแล้วกลับ Desktop 2 เอง จอยังเปิด Desktop 1" "-D2  holder  $X,$Y" "D2*"
+done
+
+flags=$(swift -e 'import CoreGraphics; print(CGEventSource.flagsState(.hidSystemState).rawValue & 0x1F0000)' 2>/dev/null)
+if [[ "$flags" == 0 ]]; then echo "ok    ไม่มีธงปุ่มดัดแปลงค้างในระบบ"; else echo "FAIL  ธงปุ่มดัดแปลงค้าง ($flags) — สั่ง open -g puritidy://releaseKeys"; fail=$((fail+1)); fi
+[[ $fail == 0 ]] && echo "ผ่านทั้งหมด" || echo "ไม่ผ่าน $fail ข้อ — ดูเหตุผลที่ log: category spaces"
+exit $fail

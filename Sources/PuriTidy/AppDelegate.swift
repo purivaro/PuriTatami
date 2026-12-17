@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let mover = WindowMover()
     private let hotkeys = HotkeyCenter()
     private lazy var drag = DragSnapper(mover: mover)
-    private let keeper = WindowKeeper()
+    private let keeper = WindowKeeper.shared
     private var statusMenu: StatusMenu?
     private var subscriptions = Set<AnyCancellable>()
     /// คีย์ลัดชุดที่ลงทะเบียนอยู่ตอนนี้ (nil = ไม่ได้ลงทะเบียน) — กันลงทะเบียนซ้ำโดยไม่จำเป็น
@@ -46,19 +46,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ให้สคริปต์หรือแอปอื่นสั่งได้: `puritidy://leftHalf` จัดหน้าต่างที่ใช้งานอยู่
     /// `puritidy://leftHalf?pid=1234` จัดหน้าต่างของแอปนั้นโดยไม่ต้องอยู่หน้าสุด
     /// `puritidy://snapshot` จำตำแหน่งหน้าต่างทั้งหมดเดี๋ยวนี้ · `puritidy://restoreAll` จัดคืนตามที่จำไว้
+    /// `puritidy://moveToDesktop?pid=N&desktop=2` พาหน้าต่างหน้าสุดของแอปนั้นไป Desktop ที่ 2 ของจอที่มันอยู่
+    /// `puritidy://showDesktop?desktop=1[&display=2]` เลื่อนจอ (ลำดับจากซ้าย · ไม่ใส่ = จอที่เมาส์อยู่) ไป Desktop นั้น
+    /// `puritidy://releaseKeys` บอกระบบว่าปุ่ม ⌃ / fn ถูกปล่อยแล้ว (เผื่อธงจากคีย์ลัดที่จำลองค้าง)
+    /// `puritidy://probeDesktops` เขียนลง log ว่าหน้าต่างไหนอยู่ Desktop ไหน และจับแถบชื่อได้ตรงไหน (อ่านอย่างเดียว)
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "puritidy" {
             switch url.host ?? "" {
-            // ทดลองย้ายหน้าต่างข้าม Desktop (ดู SpaceMover): xSwitch?dir=right · xCarry?pid=N&dir=right[&hold=0.9&nudge=6&fn=1]
-            case "xSwitch", "xCarry":
+            case "probeDesktops": SpaceMover.probe()
+            case "releaseKeys": SpaceMover.releaseModifiers()
+            case "moveToDesktop", "showDesktop":
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-                func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
-                let right = value("dir") != "left", fn = value("fn") == "1"
-                if url.host == "xSwitch" {
-                    SpaceMover.switchDesktop(right: right, fn: fn)
-                } else if let pid = value("pid").flatMap({ pid_t($0) }), let window = AXWindow.all(pid: pid).first {
-                    SpaceMover.carry(window, right: right, fn: fn, hold: value("hold").flatMap(Double.init) ?? 0.9,
-                                     nudge: value("nudge").flatMap(Double.init).map { CGFloat($0) } ?? 6)
+                func number(_ name: String) -> Int? { query.first { $0.name == name }?.value.flatMap { Int($0) } }
+                if url.host == "showDesktop", let desktop = number("desktop") {
+                    keeper.show(desktop: desktop, display: number("display"))
+                } else if let pid = number("pid"), let desktop = number("desktop") {
+                    keeper.send(pid: pid_t(pid), toDesktop: desktop)
                 } else {
                     NSSound.beep()
                 }

@@ -14,6 +14,8 @@ final class Settings: ObservableObject {
     @Published var dragEnabled: Bool { didSet { store.set(dragEnabled, forKey: "dragEnabled") } }
     /// จำตำแหน่งหน้าต่าง แล้วจัดคืนเมื่อจอกลับมาจากพักจอหรือต่อจอใหม่
     @Published var keepWindows: Bool { didSet { store.set(keepWindows, forKey: "keepWindows") } }
+    /// ตอนจัดคืน พาหน้าต่างที่ถูกย้ายไปกอง Desktop เดียวกลับ Desktop เดิมด้วย (ใช้เมาส์และสลับหน้าจอครู่หนึ่ง)
+    @Published var keepDesktops: Bool { didSet { store.set(keepDesktops, forKey: "keepDesktops") } }
     /// bundle id ของแอปที่ PuriTidy ไม่แตะ
     @Published var ignored: [String] { didSet { store.set(ignored, forKey: "ignored") } }
     /// action ที่ไม่มีในนี้ = ไม่ได้ตั้งคีย์ลัด
@@ -30,6 +32,7 @@ final class Settings: ObservableObject {
         gap = store.object(forKey: "gap") as? Double ?? 0
         dragEnabled = store.object(forKey: "dragEnabled") as? Bool ?? true
         keepWindows = store.object(forKey: "keepWindows") as? Bool ?? true
+        keepDesktops = store.object(forKey: "keepDesktops") as? Bool ?? true
         ignored = store.stringArray(forKey: "ignored") ?? []
         onboarded = store.bool(forKey: "onboarded")
         if let data = store.data(forKey: "shortcuts"),

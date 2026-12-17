@@ -11,8 +11,12 @@ import OSLog
 /// 4. หยุดจำตั้งแต่จอพัก/ล็อก หรือจอเริ่มเปลี่ยน จนจัดคืนเสร็จ และตอนจอเปลี่ยนกะทันหัน (ถอดสาย) ถอยไปใช้ภาพที่
 ///    เก่ากว่า `rollback` วินาที (ภาพที่เพิ่งจำอาจจำตอนระบบเริ่มย้ายไปแล้ว) — ภาพล่าสุดตอนจอพัก/ล็อกไม่ถูกถอย
 final class WindowKeeper: NSObject {
+    static let shared = WindowKeeper()
+
     private struct Snapshot {
         var frames: [AXWindow: CGRect]
+        /// หน้าต่างทุกบานบนทุก Desktop ตามที่ระบบรายงาน — ใช้พากลับ Desktop เดิม
+        var places: [CGWindowID: Place]
         var date: Date
         /// เป็นภาพล่าสุดตอนได้สัญญาณ "จอพัก/ล็อก" = ภาพสุดท้ายก่อนจอดับ ไม่ถูกถอยแม้เพิ่งจำ
         var trusted = false
@@ -24,6 +28,8 @@ final class WindowKeeper: NSObject {
     private var locked = false
     /// จอเพิ่งเปลี่ยน ยังไม่ได้จัดคืน — ห้ามจำ (ตำแหน่งตอนนี้คือตำแหน่งที่ระบบย้ายมั่ว)
     private var pendingRestore = false
+    /// หน้าต่างที่ควรพากลับ Desktop เดิมแต่ยังไม่ได้พา (ผู้ใช้ขยับเมาส์ / หาจุดจับไม่ได้) — สั่งพาอีกรอบได้จากเมนู
+    private var unreturned: [SpaceMover.Job] = []
     private var generation = 0
     private var restoreWork: DispatchWorkItem?
     private var moveWork: DispatchWorkItem?
@@ -103,6 +109,7 @@ final class WindowKeeper: NSObject {
         restoreWork?.cancel()
         snapshots.removeAll()
         pendingRestore = false
+        unreturned = []
     }
 
     private static let reconfigured: CGDisplayReconfigurationCallBack = { _, flags, info in
@@ -165,6 +172,7 @@ final class WindowKeeper: NSObject {
             for window in pids.flatMap({ AXWindow.all(pid: $0) }) + known where frames[window] == nil {
                 if let frame = window.frame, !window.isFullscreen { frames[window] = frame }
             }
+            let places = Spaces.places(pids: Set(pids))
             // จอเปลี่ยนระหว่างอ่าน = บางบานอาจถูกระบบย้ายไปแล้ว ทิ้งทั้งชุด
             let stable = Self.displaySignature() == signature
             DispatchQueue.main.async {
@@ -175,14 +183,14 @@ final class WindowKeeper: NSObject {
                       !self.pendingRestore, !self.asleep, !self.locked else { return }
                 let now = Date()
                 var list = self.snapshots[signature] ?? []
-                list.append(Snapshot(frames: frames, date: now))
+                list.append(Snapshot(frames: frames, places: places, date: now))
                 self.snapshots[signature] = Self.pruned(list.map(\.date), now: now).map { list[$0] }
                 let ms = Int(now.timeIntervalSince(started) * 1000)
                 if !self.loggedFirstCapture {
                     self.loggedFirstCapture = true
                     self.log.notice("จำ \(frames.count) หน้าต่าง · \(ms) ms · จอ \(signature, privacy: .public)")
                 } else {
-                    self.log.debug("จำ \(frames.count) หน้าต่าง · \(reason, privacy: .public) · \(ms) ms")
+                    self.log.debug("จำ \(frames.count) หน้าต่าง (ทุก Desktop \(places.count)) · \(reason, privacy: .public) · \(ms) ms")
                 }
             }
         }
@@ -232,6 +240,8 @@ final class WindowKeeper: NSObject {
             log.notice("จอ \(signature, privacy: .public) · ยังไม่เคยจำตำแหน่งสำหรับการจัดวางจอนี้")
             return finish()
         }
+        // ตอนจอยังพักหรือล็อกอยู่ ห้ามส่งเมาส์/คีย์ (จะไปกดบนหน้าล็อก) — รอบจัดคืนหลังปลดล็อกจะพาเอง
+        let carry = Settings.shared.keepDesktops && !asleep && !locked
         queue.async { [weak self] in
             func pass() -> [String] {
                 var moved: [String] = []
@@ -248,11 +258,87 @@ final class WindowKeeper: NSObject {
                 Thread.sleep(forTimeInterval: 0.5)
                 _ = pass()
             }
+            let jobs = carry ? Self.misplaced(snapshot) : []
+            let brought = SpaceMover.bring(jobs) {
+                DispatchQueue.main.sync { self.map { $0.asleep || $0.locked || $0.generation != generation } ?? true }
+            }
             DispatchQueue.main.async {
+                if !jobs.isEmpty, let self {
+                    self.unreturned = brought.left
+                    self.log.notice("พากลับ Desktop เดิม \(brought.moved) จาก \(jobs.count) หน้าต่าง")
+                }
                 // บอกด้วยว่าย้ายแอปไหน และใช้ภาพที่จำเมื่อไร — ถ้าจัดคืนผิด จะรู้ว่าภาพเก่าไปหรือเปล่า
                 let apps = moved.isEmpty ? "" : " (\(moved.sorted().joined(separator: ", ")))"
                 self?.log.notice("จัดคืน \(moved.count) จาก \(snapshot.frames.count) หน้าต่าง\(apps, privacy: .public) · ภาพเมื่อ \(Self.clock.string(from: snapshot.date), privacy: .public) · จอ \(signature, privacy: .public)")
                 finish()
+            }
+        }
+    }
+
+    /// หน้าต่างที่ตอนนี้ไม่ได้อยู่ Desktop ที่จำไว้ (เช่นถูกระบบย้ายมากองรวมตอนจอหาย) และยังเอื้อมถึงผ่าน Accessibility
+    private static func misplaced(_ snapshot: Snapshot) -> [SpaceMover.Job] {
+        let displays = Spaces.displays()
+        var known: [CGWindowID: AXWindow] = [:]
+        for window in snapshot.frames.keys {
+            if let id = Spaces.windowID(window) { known[id] = window }
+        }
+        var jobs: [SpaceMover.Job] = []
+        for (id, place) in snapshot.places.sorted(by: { $0.key < $1.key }) {
+            guard let now = Spaces.desk(of: id, in: displays), now != place.desk,
+                  let window = known[id] ?? AXWindow.all(pid: place.pid, timeout: 1).first(where: { Spaces.windowID($0) == id })
+            else { continue }
+            // อยู่ผิดจอด้วย: ตั้งตำแหน่งก่อน ให้ไปอยู่จอที่ถูก แล้วค่อยพาข้าม Desktop ของจอนั้น
+            if now.display != place.desk.display { window.setFrame(place.frame) }
+            jobs.append(SpaceMover.Job(window: window, id: id, desk: place.desk, frame: place.frame))
+        }
+        return jobs
+    }
+
+    /// หน้าต่างที่ยังรอพากลับ Desktop เดิม — ไม่นับบานที่ปิดไปแล้ว กลับถึงแล้ว หรือ Desktop ปลายทางไม่อยู่แล้ว
+    var waiting: [SpaceMover.Job] {
+        let displays = Spaces.displays()
+        return unreturned.filter { job in
+            guard let now = Spaces.desk(of: job.id, in: displays), now != job.desk else { return false }
+            return displays.contains { $0.id == job.desk.display && job.desk.index < $0.desktops.count }
+        }
+    }
+
+    /// พาหน้าต่างที่ยังค้างจากรอบจัดคืนล่าสุดกลับ Desktop เดิมอีกรอบ (สั่งจากเมนู)
+    func bringBack() {
+        let jobs = waiting
+        guard isEnabled, !jobs.isEmpty else { return }
+        run(jobs) { [weak self] left in self?.unreturned = left }
+    }
+
+    /// พาหน้าต่างหน้าสุดของแอป `pid` ไป Desktop ลำดับ `desktop` (นับจาก 1) ของจอที่มันอยู่
+    func send(pid: pid_t, toDesktop desktop: Int) {
+        guard let window = AXWindow.all(pid: pid).first, let id = Spaces.windowID(window), let frame = window.frame,
+              let now = Spaces.desk(of: id, in: Spaces.displays()), desktop >= 1 else { return NSSound.beep() }
+        run([SpaceMover.Job(window: window, id: id, desk: Desk(display: now.display, index: desktop - 1), frame: frame)]) { _ in }
+    }
+
+    /// เลื่อนจอลำดับ `display` (นับจากซ้าย เริ่มที่ 1 · nil = จอที่เมาส์อยู่) ไป Desktop ลำดับ `desktop` (เริ่มที่ 1)
+    func show(desktop: Int, display: Int?) {
+        let cursor = CGEvent(source: nil)?.location ?? .zero
+        let displays = Spaces.displays().compactMap { item in Spaces.bounds(ofDisplay: item.id).map { (item.id, $0) } }
+            .sorted { ($0.1.minX, $0.1.minY) < ($1.1.minX, $1.1.minY) }
+        let chosen = display.map { $0 >= 1 && $0 <= displays.count ? displays[$0 - 1] : nil } ?? displays.first { $0.1.contains(cursor) }
+        guard let chosen else { return NSSound.beep() }
+        queue.async { [weak self] in
+            let done = SpaceMover.show(desktop: desktop - 1, on: chosen.0)
+            DispatchQueue.main.async { self?.log.notice("เลื่อนจอไป Desktop \(desktop): \(done ? "ได้" : "ไม่ได้", privacy: .public)") }
+        }
+    }
+
+    /// พาหน้าต่างตามคำสั่งของผู้ใช้ แล้วจำตำแหน่งใหม่ (ระหว่างพา หยุดจำ — ตำแหน่งกำลังเปลี่ยน)
+    private func run(_ jobs: [SpaceMover.Job], done: @escaping ([SpaceMover.Job]) -> Void) {
+        generation += 1
+        queue.async { [weak self] in
+            let brought = SpaceMover.bring(jobs)
+            DispatchQueue.main.async {
+                self?.log.notice("พาไป Desktop ที่สั่ง \(brought.moved) จาก \(jobs.count) หน้าต่าง")
+                done(brought.left)
+                self?.capture("พาไป Desktop")
             }
         }
     }
