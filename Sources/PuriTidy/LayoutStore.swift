@@ -25,6 +25,8 @@ final class LayoutStore: ObservableObject {
     }
     /// ชุดที่เพิ่งสร้าง — หน้าตั้งค่าใช้พาเคอร์เซอร์ไปที่ช่องชื่อ
     @Published var justAdded: UUID?
+    /// ผลของคำสั่งล่าสุด แสดงที่ท้ายแท็บการจัดวาง
+    @Published var message: String?
 
     private let store = UserDefaults.standard
     private let log = Logger(subsystem: "com.purivaro.puritidy", category: "layouts")
@@ -84,6 +86,7 @@ final class LayoutStore: ObservableObject {
         let screens = Screens.all.map(\.frame)
         var outcome = Outcome()
         var targets: [(window: AXWindow, frame: CGRect)] = []
+        var matched = 0
         var seen = Set<String>()
         for app in layout.windows.map(\.app) where seen.insert(app).inserted {
             let saved = layout.windows.filter { $0.app == app }
@@ -98,19 +101,23 @@ final class LayoutStore: ObservableObject {
                     outcome.missingWindows += 1
                     continue
                 }
-                targets.append((current[pick], LayoutMatch.remap(window.frame, from: window.screen,
-                                                                 index: window.screenIndex, onto: screens)))
+                matched += 1
+                let target = LayoutMatch.remap(window.frame, from: window.screen, index: window.screenIndex,
+                                               onto: screens)
+                // บานที่อยู่ตรงที่อยู่แล้วไม่ต้องแตะ
+                if current[pick].frame.map({ $0.isClose(to: target) }) != true { targets.append((current[pick], target)) }
             }
         }
         targets.forEach { $0.window.setFrame($0.frame) }
-        outcome.placed = targets.count
+        outcome.placed = matched
         // แอปที่ยังบีบขนาดตามจอเดิมตอนย้ายข้ามจอ: ตั้งซ้ำอีกรอบ (แบบเดียวกับคำสั่งย้ายจอ)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             for target in targets where target.window.frame.map({ !$0.isClose(to: target.frame) }) == true {
                 target.window.setFrame(target.frame)
             }
         }
-        log.notice("เรียกคืนชุด \(layout.name, privacy: .public) · \(outcome.summary, privacy: .public)")
+        log.notice("เรียกคืนชุด \(layout.name, privacy: .public) · \(outcome.summary, privacy: .public) · ย้ายจริง \(targets.count)")
+        message = "“\(layout.name)” — \(outcome.summary)"
         return outcome
     }
 }

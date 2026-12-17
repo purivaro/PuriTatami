@@ -30,7 +30,6 @@ struct SettingsView: View {
 
 struct LayoutsTab: View {
     @ObservedObject private var layouts = LayoutStore.shared
-    @State private var message: String?
     @State private var deleting: SavedLayout?
     @State private var overwriting: SavedLayout?
     @FocusState private var focused: UUID?
@@ -59,12 +58,12 @@ struct LayoutsTab: View {
 
             Divider()
             HStack(spacing: 12) {
-                if let message {
+                if let message = layouts.message {
                     Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
                 Button("บันทึกการจัดวางตอนนี้") {
-                    message = layouts.saveCurrent() == nil
+                    layouts.message = layouts.saveCurrent() == nil
                         ? (AXIsProcessTrusted() ? "ไม่มีหน้าต่างเปิดอยู่ให้บันทึก" : noPermission)
                         : "บันทึกแล้ว ตั้งชื่อได้เลย"
                 }
@@ -79,7 +78,7 @@ struct LayoutsTab: View {
             get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("ลบ", role: .destructive) {
                 if let deleting { layouts.delete(deleting.id) }
-                message = nil
+                layouts.message = nil
             }
             Button("ยกเลิก", role: .cancel) {}
         } message: {
@@ -89,7 +88,7 @@ struct LayoutsTab: View {
             get: { overwriting != nil }, set: { if !$0 { overwriting = nil } })) {
             Button("บันทึกทับ") {
                 guard let overwriting else { return }
-                message = layouts.overwrite(overwriting.id)
+                layouts.message = layouts.overwrite(overwriting.id)
                     ? "บันทึกทับ “\(overwriting.name)” แล้ว"
                     : (AXIsProcessTrusted() ? "ไม่มีหน้าต่างเปิดอยู่ให้บันทึก" : noPermission)
             }
@@ -116,7 +115,7 @@ struct LayoutsTab: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 12)
-            Button("เรียกคืน") { message = layouts.restore(value)?.summary ?? noPermission }
+            Button("เรียกคืน") { if layouts.restore(value) == nil { layouts.message = noPermission } }
             Menu {
                 Button("บันทึกทับด้วยการจัดวางตอนนี้") { overwriting = value }
                 Button("ลบ", role: .destructive) { deleting = value }

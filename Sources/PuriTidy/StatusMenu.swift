@@ -98,7 +98,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func restoreLayout(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID,
               let layout = LayoutStore.shared.items.first(where: { $0.id == id }) else { return }
-        if LayoutStore.shared.restore(layout) == nil { Windows.showOnboarding() }
+        guard let outcome = LayoutStore.shared.restore(layout) else { return Windows.showOnboarding() }
+        // จัดไม่ครบ (แอปยังไม่ได้เปิด / หน้าต่างเปิดไม่ครบ): เปิดแท็บการจัดวางให้เห็นว่าบานไหนไม่ได้จัด
+        if !outcome.closedApps.isEmpty || outcome.missingWindows > 0 { Windows.showSettings(tab: .layouts) }
     }
 
     /// บันทึกแล้วเปิดหน้าตั้งค่าที่แท็บการจัดวาง ให้ตั้งชื่อชุดใหม่ได้ทันที

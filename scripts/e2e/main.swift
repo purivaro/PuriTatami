@@ -5,10 +5,15 @@ import AppKit
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let window = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 700, height: 480),
-                      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-window.title = "PuriTidy Test"
-window.makeKeyAndOrderFront(nil)
+func makeWindow(_ rect: NSRect) -> NSWindow {
+    let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .resizable], backing: .buffered,
+                          defer: false)
+    window.title = "PuriTidy Test"
+    window.isReleasedWhenClosed = false
+    window.makeKeyAndOrderFront(nil)
+    return window
+}
+var window = makeWindow(NSRect(x: 300, y: 300, width: 700, height: 480))
 app.activate(ignoringOtherApps: true)
 
 let primaryHeight = NSScreen.screens[0].frame.height
@@ -121,6 +126,26 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         send("layout?name=\(layout)", wait: 1.8)
         check("บันทึกชุดแล้วเรียกคืน (ถูกย้ายไปอีกจอ)", start)
+    }
+    // ปิดหน้าต่างแล้วเปิดบานใหม่ชื่อเดิม (เหมือนปิดแอปแล้วเปิดใหม่): ต้องจับคู่ด้วยชื่อแล้วพากลับที่เดิม
+    window.close()
+    window = makeWindow(NSRect(x: 520, y: 180, width: 460, height: 320))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    send("layout?name=\(layout)", wait: 1.5)
+    check("เรียกคืนชุดกับหน้าต่างบานใหม่ชื่อเดิม", start)
+
+    // ปิด PuriTidy แล้วเปิดใหม่: ชุดที่บันทึกไว้ต้องยังอยู่และเรียกคืนได้
+    if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.purivaro.puritidy").first,
+       let url = running.bundleURL {
+        window.setFrame(window.frame.offsetBy(dx: 90, dy: 40).insetBy(dx: 30, dy: 20), display: true)
+        running.terminate()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        NSWorkspace.shared.openApplication(at: url, configuration: config)
+        RunLoop.main.run(until: Date().addingTimeInterval(3.5))
+        send("layout?name=\(layout)", wait: 1.5)
+        check("เรียกคืนชุดหลังปิด PuriTidy แล้วเปิดใหม่", start)
     }
     send("deleteLayout?name=\(layout)", wait: 0.6)
     print(failures == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน \(failures) ข้อ")
