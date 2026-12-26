@@ -52,7 +52,7 @@ struct LayoutsTab: View {
                     Section {
                         ForEach($layouts.items) { $layout in row($layout) }
                     } footer: {
-                        Text("เรียกคืน = ย้ายหน้าต่างของแอปที่เปิดอยู่ไปตามที่บันทึก (ไม่เปิดแอปให้) · แอปที่มีหลายหน้าต่างจับคู่ตามชื่อหน้าต่างก่อน แล้วตามลำดับ · ตั้งคีย์ลัดไว้แล้วเรียกคืนได้จากทุกแอป ถ้าจัดไม่ครบจะมีเสียงเตือน")
+                        Text("เรียกคืน = ย้ายหน้าต่างของแอปที่เปิดอยู่ไปตามที่บันทึก (ไม่เปิดแอปให้) · แอปที่มีหลายหน้าต่างจับคู่ตามชื่อหน้าต่างก่อน แล้วตามลำดับ · ตั้งคีย์ลัดแล้วกดเรียกคืนได้ขณะใช้แอปอื่น (ยกเว้นแอปในแท็บแอปที่ยกเว้น) ถ้าจัดไม่ครบจะมีเสียงเตือน")
                     }
                 }
                 .formStyle(.grouped)
@@ -61,7 +61,9 @@ struct LayoutsTab: View {
             Divider()
             HStack(spacing: 12) {
                 if recorder.recording != nil {
-                    Text("กดปุ่มที่ต้องการ · ⌫ ลบ · esc ยกเลิก").font(.callout).foregroundStyle(.secondary)
+                    Text(recorder.note ?? "กดปุ่มที่ต้องการ · ⌫ ลบ · esc ยกเลิก")
+                        .font(.callout)
+                        .foregroundStyle(recorder.note == nil ? Color.secondary : Color.orange)
                 } else if let message = layouts.message {
                     Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -78,7 +80,7 @@ struct LayoutsTab: View {
         }
         .onAppear { focused = layouts.justAdded }
         .onChange(of: layouts.justAdded) { _, id in focused = id }
-        .onChange(of: recorder.note) { _, note in if let note { layouts.message = note } }
+        .onChange(of: recorder.recording) { _, target in if target == nil { layouts.message = recorder.note } }
         .onDisappear { recorder.stop() }
         .confirmationDialog("ลบ “\(deleting?.name ?? "")”?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
@@ -260,7 +262,6 @@ final class ShortcutRecorder: ObservableObject {
 
     private func start(_ target: ShortcutTarget) {
         stop()
-        note = nil
         recording = target
         Settings.shared.recording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -277,6 +278,7 @@ final class ShortcutRecorder: ObservableObject {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         leaving = nil
+        note = nil
         recording = nil
         if Settings.shared.recording { Settings.shared.recording = false }
     }
@@ -298,10 +300,9 @@ final class ShortcutRecorder: ObservableObject {
             return
         }
         let shortcut = Shortcut(keyCode: Int(event.keyCode), flags: flags)
-        if let other = Settings.shared.setShortcut(shortcut, for: target) {
-            note = "\(shortcut.display) เคยเป็นของ “\(other.title)” — ย้ายมาให้ “\(target.title)” แล้ว"
-        }
+        let previousOwner = Settings.shared.setShortcut(shortcut, for: target)
         stop()
+        note = previousOwner.map { "\(shortcut.display) เคยเป็นของ “\($0.title)” — ย้ายมาให้ “\(target.title)” แล้ว" }
     }
 }
 

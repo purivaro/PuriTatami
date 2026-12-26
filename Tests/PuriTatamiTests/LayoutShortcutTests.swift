@@ -100,6 +100,14 @@ final class LayoutShortcutTests: XCTestCase {
         XCTAssertNil(settings.shortcuts[.maximize])
         XCTAssertEqual(recorder.note, "⌥⌘F เคยเป็นของ “เต็มจอ” — ย้ายมาให้ “งาน” แล้ว")
 
+        // คำเตือนของครั้งก่อนต้องไม่ค้างหลังกดปุ่มที่ใช้ได้
+        recorder.toggle(.layout(meeting.id))
+        try press(kVK_ANSI_1)
+        XCTAssertNotNil(recorder.note)
+        try press(kVK_ANSI_1, [.control, .option, .command])
+        XCTAssertEqual(settings.layoutShortcuts[meeting.id], free)
+        XCTAssertNil(recorder.note)
+
         recorder.toggle(.layout(work.id))
         try press(kVK_Escape)
         XCTAssertNotNil(settings.layoutShortcuts[work.id])
