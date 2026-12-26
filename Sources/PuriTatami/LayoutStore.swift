@@ -2,6 +2,11 @@ import AppKit
 import OSLog
 import TidyCore
 
+extension SavedLayout {
+    /// ชื่อที่ใช้แสดง (ผู้ใช้ลบชื่อจนว่างได้)
+    var displayName: String { name.isEmpty ? "(ยังไม่ได้ตั้งชื่อ)" : name }
+}
+
 /// การจัดวางที่ผู้ใช้บันทึกไว้เป็นชุด (เก็บใน UserDefaults) + ลงมือบันทึกและเรียกคืน
 final class LayoutStore: ObservableObject {
     static let shared = LayoutStore()
@@ -11,6 +16,8 @@ final class LayoutStore: ObservableObject {
         var placed = 0
         var closedApps: [String] = []
         var missingWindows = 0
+
+        var isComplete: Bool { closedApps.isEmpty && missingWindows == 0 }
 
         var summary: String {
             var parts = [placed > 0 ? "จัดแล้ว \(placed) หน้าต่าง" : "ไม่มีหน้าต่างให้จัด"]
@@ -72,7 +79,11 @@ final class LayoutStore: ObservableObject {
         return true
     }
 
-    func delete(_ id: UUID) { items.removeAll { $0.id == id } }
+    /// ลบชุดพร้อมคีย์ลัดของชุด ไม่งั้นปุ่มนั้นถูกจองไว้ทั้งเครื่องโดยไม่มีอะไรให้เรียก
+    func delete(_ id: UUID) {
+        items.removeAll { $0.id == id }
+        Settings.shared.layoutShortcuts[id] = nil
+    }
 
     private func nextName() -> String {
         let used = Set(items.map(\.name))

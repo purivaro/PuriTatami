@@ -3,6 +3,19 @@ import Combine
 import ServiceManagement
 import TidyCore
 
+/// สิ่งที่คีย์ลัดหนึ่งชุดสั่งได้: จัดหน้าต่างที่ใช้งานอยู่ หรือเรียกคืนการจัดวางที่บันทึกไว้ (อ้างด้วย id ของชุด)
+enum ShortcutTarget: Hashable {
+    case action(TidyAction)
+    case layout(UUID)
+
+    var title: String {
+        switch self {
+        case .action(let action): return action.title
+        case .layout(let id): return LayoutStore.shared.items.first { $0.id == id }?.displayName ?? ""
+        }
+    }
+}
+
 /// ค่าตั้งของผู้ใช้ เก็บใน UserDefaults
 final class Settings: ObservableObject {
     static let shared = Settings()
@@ -20,6 +33,10 @@ final class Settings: ObservableObject {
     @Published var ignored: [String] { didSet { store.set(ignored, forKey: "ignored") } }
     /// action ที่ไม่มีในนี้ = ไม่ได้ตั้งคีย์ลัด
     @Published var shortcuts: [TidyAction: Shortcut] { didSet { saveShortcuts() } }
+    /// คีย์ลัดประจำการจัดวางที่บันทึกไว้ (คีย์ = id ของชุด)
+    @Published var layoutShortcuts: [UUID: Shortcut] {
+        didSet { store.set(try? JSONEncoder().encode(layoutShortcuts), forKey: "layoutShortcuts") }
+    }
     /// ผ่านหน้าต้อนรับแล้ว
     @Published var onboarded: Bool { didSet { store.set(onboarded, forKey: "onboarded") } }
 
@@ -43,6 +60,38 @@ final class Settings: ObservableObject {
         } else {
             shortcuts = Shortcut.defaults
         }
+        layoutShortcuts = store.data(forKey: "layoutShortcuts")
+            .flatMap { try? JSONDecoder().decode([UUID: Shortcut].self, from: $0) } ?? [:]
+    }
+
+    /// คีย์ลัดทั้งหมดที่ใช้งานได้ ทั้งของคำสั่งจัดหน้าต่างและของชุดการจัดวาง (ชุดที่ไม่มีอยู่แล้วไม่นับ จะได้ไม่จองปุ่มทิ้งไว้)
+    var allShortcuts: [ShortcutTarget: Shortcut] {
+        var all = Dictionary(uniqueKeysWithValues: shortcuts.map { (ShortcutTarget.action($0.key), $0.value) })
+        for layout in LayoutStore.shared.items { all[.layout(layout.id)] = layoutShortcuts[layout.id] }
+        return all
+    }
+
+    /// ตั้งคีย์ลัด (nil = ลบ) — ปุ่มชุดหนึ่งมีเจ้าของได้ที่เดียว ถ้าย้ายมาจากที่อื่นจะคืนเจ้าของเดิม
+    @discardableResult
+    func setShortcut(_ shortcut: Shortcut?, for target: ShortcutTarget) -> ShortcutTarget? {
+        let previousOwner = shortcut.flatMap { wanted in
+            allShortcuts.first { $0.value == wanted && $0.key != target }?.key
+        }
+        if let previousOwner { setShortcut(nil, for: previousOwner) }
+        switch target {
+        case .action(let action): shortcuts[action] = shortcut
+        case .layout(let id): layoutShortcuts[id] = shortcut
+        }
+        return previousOwner
+    }
+
+    /// คืนคีย์ลัดของคำสั่งจัดหน้าต่างเป็นชุดตั้งต้น — ชุดการจัดวางที่ใช้ปุ่มซ้ำกับชุดตั้งต้นต้องคืนปุ่มให้ (คืน id ของชุดเหล่านั้น)
+    @discardableResult
+    func resetShortcuts() -> [UUID] {
+        let clashing = layoutShortcuts.filter { Shortcut.defaults.values.contains($0.value) }.map(\.key)
+        clashing.forEach { layoutShortcuts[$0] = nil }
+        shortcuts = Shortcut.defaults
+        return clashing
     }
 
     private func saveShortcuts() {
@@ -106,6 +155,14 @@ final class SystemStatus: ObservableObject {
     private func open(_ url: String) {
         if let url = URL(string: url) { NSWorkspace.shared.open(url) }
     }
+}
+
+enum AppVersion {
+    /// เช่น `0.2.0 (28 · 1a2b3c4)` — ในวงเล็บคือลำดับและรหัส commit ที่ build (ลงท้าย `-dirty` = มีโค้ดที่ยังไม่ commit)
+    static let text: String = {
+        func value(_ key: String) -> String { Bundle.main.infoDictionary?[key] as? String ?? "?" }
+        return "\(value("CFBundleShortVersionString")) (\(value("CFBundleVersion")) · \(value("PTCommit")))"
+    }()
 }
 
 enum LaunchAtLogin {

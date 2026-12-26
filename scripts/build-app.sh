@@ -10,7 +10,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.1.0"
+VERSION="0.2.0"     # เปลี่ยนเมื่อความสามารถเปลี่ยน — BUILD กับ COMMIT ตามมาเองจาก git ใช้แยกว่าเครื่องไหนใช้ build ไหน
+BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+COMMIT="$(git describe --always --dirty --exclude '*' 2>/dev/null || echo 'ไม่ทราบ')"
 # bundle id คงชื่อเดิม (แอปเคยชื่อ PuriTidy): เปลี่ยนแล้วสิทธิ์ Accessibility ค่าตั้ง และชุดการจัดวางที่บันทึกไว้จะหลุด
 BUNDLE_ID="com.purivaro.puritidy"
 APP="build/Puri Tatami.app"
@@ -35,7 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-  <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD}</string>
+  <key>PTCommit</key><string>${COMMIT}</string>
   <key>CFBundleDevelopmentRegion</key><string>th</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
@@ -71,7 +74,7 @@ if [[ "${1:-}" == "--install" ]]; then
   rm -rf "/Applications/PuriTidy.app" "/Applications/Puri Tatami.app"
   cp -R "$APP" /Applications/
   open "/Applications/Puri Tatami.app"
-  echo "ติดตั้งและเปิดแล้ว: /Applications/Puri Tatami.app"
+  echo "ติดตั้งและเปิดแล้ว: /Applications/Puri Tatami.app · รุ่น $VERSION ($BUILD · $COMMIT)"
 else
-  echo "build แล้ว: $APP"
+  echo "build แล้ว: $APP · รุ่น $VERSION ($BUILD · $COMMIT)"
 fi
