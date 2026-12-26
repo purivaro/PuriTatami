@@ -84,6 +84,9 @@ final class ScreenTests: XCTestCase {
                                            window("Calendar", "ธันวาคม"), window("Music", "Music"),
                                            window("Photos", "Photos"), window("Messages", "Messages")]),
         ]
+        Settings.shared.layoutShortcuts = [store.items[0].id: Shortcut(keyCode: 18, flags: [.control, .option, .command]),
+                                           store.items[2].id: Shortcut(keyCode: 111, flags: [.option, .command])]
+        defer { Settings.shared.layoutShortcuts = [:] }
         try snapshot(LayoutsTab(), "07-settings-layouts", size: tab)
         try snapshot(LayoutsTab(), "07-settings-layouts", size: tab, dark: true)
     }

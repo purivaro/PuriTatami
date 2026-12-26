@@ -60,8 +60,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         saved.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: nil)
         saved.submenu = NSMenu()
         for layout in LayoutStore.shared.items {
-            let entry = add(to: saved.submenu!, layout.name.isEmpty ? "(ยังไม่ได้ตั้งชื่อ)" : layout.name,
-                            #selector(restoreLayout(_:)))
+            let entry = add(to: saved.submenu!, layout.displayName, #selector(restoreLayout(_:)))
+            show(Settings.shared.layoutShortcuts[layout.id], on: entry)
             entry.representedObject = layout.id
             entry.toolTip = "\(layout.windows.count) หน้าต่าง · \(layout.appNames.joined(separator: ", "))"
         }
@@ -83,11 +83,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.target = self
         item.representedObject = action.rawValue
         item.image = action.glyph
-        if let shortcut = Settings.shared.shortcuts[action], let key = shortcut.menuKeyEquivalent {
-            item.keyEquivalent = key
-            item.keyEquivalentModifierMask = shortcut.flags
-        }
+        show(Settings.shared.shortcuts[action], on: item)
         return item
+    }
+
+    private func show(_ shortcut: Shortcut?, on item: NSMenuItem) {
+        guard let shortcut, let key = shortcut.menuKeyEquivalent else { return }
+        item.keyEquivalent = key
+        item.keyEquivalentModifierMask = shortcut.flags
     }
 
     @discardableResult
@@ -108,7 +111,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
               let layout = LayoutStore.shared.items.first(where: { $0.id == id }) else { return }
         guard let outcome = LayoutStore.shared.restore(layout) else { return Windows.showOnboarding() }
         // จัดไม่ครบ (แอปยังไม่ได้เปิด / หน้าต่างเปิดไม่ครบ): เปิดแท็บการจัดวางให้เห็นว่าบานไหนไม่ได้จัด
-        if !outcome.closedApps.isEmpty || outcome.missingWindows > 0 { Windows.showSettings(tab: .layouts) }
+        if !outcome.isComplete { Windows.showSettings(tab: .layouts) }
     }
 
     /// บันทึกแล้วเปิดหน้าตั้งค่าที่แท็บการจัดวาง ให้ตั้งชื่อชุดใหม่ได้ทันที

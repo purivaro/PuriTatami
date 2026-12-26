@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenu: StatusMenu?
     private var subscriptions = Set<AnyCancellable>()
     /// คีย์ลัดชุดที่ลงทะเบียนอยู่ตอนนี้ (nil = ไม่ได้ลงทะเบียน) — กันลงทะเบียนซ้ำโดยไม่จำเป็น
-    private var boundShortcuts: [TidyAction: Shortcut]?
+    private var boundShortcuts: [ShortcutTarget: Shortcut]?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         mover.onPermissionNeeded = { Windows.showOnboarding() }
@@ -30,9 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &subscriptions)
         apply()
         // บรรทัดเดียวที่บอกได้ว่ารุ่นที่รันอยู่ได้สิทธิ์และคีย์ลัดครบหรือไม่ (ดูด้วย log show --predicate 'subsystem == "com.purivaro.puritidy"')
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         Logger(subsystem: "com.purivaro.puritidy", category: "app").notice(
-            "Puri Tatami \(version, privacy: .public) เริ่มทำงาน · Accessibility \(AXIsProcessTrusted()) · คีย์ลัด \(self.hotkeys.count)/\(self.settings.shortcuts.count)")
+            "Puri Tatami \(AppVersion.text, privacy: .public) เริ่มทำงาน · Accessibility \(AXIsProcessTrusted()) · คีย์ลัด \(self.hotkeys.count)/\(self.settings.allShortcuts.count)")
 
         if !settings.onboarded || !AXIsProcessTrusted() { Windows.showOnboarding() }
     }
@@ -107,16 +106,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let frontIsIgnored = front.map(settings.ignored.contains) ?? false
         // แอปที่ยกเว้นอยู่หน้าสุด = ปล่อยคีย์ลัดทั้งหมด ให้ปุ่มเดียวกันไปถึงแอปนั้นตามปกติ
-        let wanted = settings.paused || settings.recording || frontIsIgnored ? nil : settings.shortcuts
+        let wanted = settings.paused || settings.recording || frontIsIgnored ? nil : settings.allShortcuts
         if wanted != boundShortcuts {
             boundShortcuts = wanted
-            hotkeys.set((wanted ?? [:]).map { action, shortcut in
-                (shortcut, { [mover] in mover.perform(action) })
+            hotkeys.set((wanted ?? [:]).map { target, shortcut in
+                (shortcut, { [weak self] in self?.run(target) })
             })
         }
         drag.isEnabled = settings.dragEnabled && !settings.paused
         keeper.isEnabled = settings.keepWindows && !settings.paused
         statusMenu?.refreshIcon()
+    }
+
+    /// ผู้ใช้กดคีย์ลัด
+    private func run(_ target: ShortcutTarget) {
+        switch target {
+        case .action(let action):
+            mover.perform(action)
+        case .layout(let id):
+            guard let layout = LayoutStore.shared.items.first(where: { $0.id == id }) else { return }
+            guard let outcome = LayoutStore.shared.restore(layout) else { return Windows.showOnboarding() }
+            // จัดไม่ครบ: เตือนด้วยเสียงพอ ไม่เปิดหน้าตั้งค่าแบบตอนสั่งจากเมนู เพราะจะบังและแย่งโฟกัสจากงานที่เพิ่งจัดเสร็จ
+            if !outcome.isComplete { NSSound.beep() }
+        }
     }
 }
 

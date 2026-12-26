@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TidyCore
 import UniformTypeIdentifiers
@@ -30,6 +31,7 @@ struct SettingsView: View {
 
 struct LayoutsTab: View {
     @ObservedObject private var layouts = LayoutStore.shared
+    @StateObject private var recorder = ShortcutRecorder()
     @State private var deleting: SavedLayout?
     @State private var overwriting: SavedLayout?
     @FocusState private var focused: UUID?
@@ -50,7 +52,7 @@ struct LayoutsTab: View {
                     Section {
                         ForEach($layouts.items) { $layout in row($layout) }
                     } footer: {
-                        Text("เรียกคืน = ย้ายหน้าต่างของแอปที่เปิดอยู่ไปตามที่บันทึก (ไม่เปิดแอปให้) · แอปที่มีหลายหน้าต่างจับคู่ตามชื่อหน้าต่างก่อน แล้วตามลำดับ")
+                        Text("เรียกคืน = ย้ายหน้าต่างของแอปที่เปิดอยู่ไปตามที่บันทึก (ไม่เปิดแอปให้) · แอปที่มีหลายหน้าต่างจับคู่ตามชื่อหน้าต่างก่อน แล้วตามลำดับ · ตั้งคีย์ลัดไว้แล้วเรียกคืนได้จากทุกแอป ถ้าจัดไม่ครบจะมีเสียงเตือน")
                     }
                 }
                 .formStyle(.grouped)
@@ -58,7 +60,9 @@ struct LayoutsTab: View {
 
             Divider()
             HStack(spacing: 12) {
-                if let message = layouts.message {
+                if recorder.recording != nil {
+                    Text("กดปุ่มที่ต้องการ · ⌫ ลบ · esc ยกเลิก").font(.callout).foregroundStyle(.secondary)
+                } else if let message = layouts.message {
                     Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
@@ -74,9 +78,12 @@ struct LayoutsTab: View {
         }
         .onAppear { focused = layouts.justAdded }
         .onChange(of: layouts.justAdded) { _, id in focused = id }
+        .onChange(of: recorder.note) { _, note in if let note { layouts.message = note } }
+        .onDisappear { recorder.stop() }
         .confirmationDialog("ลบ “\(deleting?.name ?? "")”?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("ลบ", role: .destructive) {
+                recorder.stop()
                 if let deleting { layouts.delete(deleting.id) }
                 layouts.message = nil
             }
@@ -115,6 +122,8 @@ struct LayoutsTab: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 12)
+            ShortcutField(target: .layout(value.id), emptyText: "ตั้งคีย์ลัด", minWidth: 64, recorder: recorder)
+                .fixedSize()
             Button("เรียกคืน") { if layouts.restore(value) == nil { layouts.message = noPermission } }
             Menu {
                 Button("บันทึกทับด้วยการจัดวางตอนนี้") { overwriting = value }
@@ -205,6 +214,7 @@ struct GeneralTab: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                LabeledContent("รุ่น") { Text(AppVersion.text).textSelection(.enabled) }
             }
         }
         .formStyle(.grouped)
@@ -238,42 +248,48 @@ struct StatusRow: View {
 // MARK: - คีย์ลัด
 
 /// รอรับปุ่มที่ผู้ใช้กดเพื่อตั้งเป็นคีย์ลัดใหม่
-private final class ShortcutRecorder: ObservableObject {
-    @Published private(set) var recording: TidyAction?
+final class ShortcutRecorder: ObservableObject {
+    @Published private(set) var recording: ShortcutTarget?
     @Published var note: String?
     private var monitor: Any?
+    private var leaving: AnyCancellable?
 
-    func toggle(_ action: TidyAction) {
-        recording == action ? stop() : start(action)
+    func toggle(_ target: ShortcutTarget) {
+        recording == target ? stop() : start(target)
     }
 
-    private func start(_ action: TidyAction) {
+    private func start(_ target: ShortcutTarget) {
         stop()
         note = nil
-        recording = action
+        recording = target
         Settings.shared.recording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handle(event)
             return nil
         }
+        // ปิดหน้าต่างหรือสลับไปแอปอื่นทั้งที่ยังรอปุ่มอยู่ = เลิกรอ ไม่งั้นคีย์ลัดทั้งหมดค้างปิด (onDisappear ไม่มาตอนปิดหน้าต่าง)
+        leaving = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification))
+            .sink { [weak self] _ in self?.stop() }
     }
 
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        leaving = nil
         recording = nil
         if Settings.shared.recording { Settings.shared.recording = false }
     }
 
     private func handle(_ event: NSEvent) {
-        guard let action = recording else { return }
+        guard let target = recording else { return }
         let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
         if flags.isEmpty, event.keyCode == 53 {             // esc = ยกเลิก
             stop()
             return
         }
         if flags.isEmpty, event.keyCode == 51 || event.keyCode == 117 {   // ⌫ = ลบคีย์ลัด
-            Settings.shared.shortcuts[action] = nil
+            Settings.shared.setShortcut(nil, for: target)
             stop()
             return
         }
@@ -282,12 +298,42 @@ private final class ShortcutRecorder: ObservableObject {
             return
         }
         let shortcut = Shortcut(keyCode: Int(event.keyCode), flags: flags)
-        if let other = Settings.shared.shortcuts.first(where: { $0.value == shortcut && $0.key != action })?.key {
-            Settings.shared.shortcuts[other] = nil
-            note = "\(shortcut.display) เคยเป็นของ “\(other.title)” — ย้ายมาให้ “\(action.title)” แล้ว"
+        if let other = Settings.shared.setShortcut(shortcut, for: target) {
+            note = "\(shortcut.display) เคยเป็นของ “\(other.title)” — ย้ายมาให้ “\(target.title)” แล้ว"
         }
-        Settings.shared.shortcuts[action] = shortcut
         stop()
+    }
+}
+
+/// ช่องตั้งคีย์ลัด: กดแล้วรอรับปุ่ม + ปุ่มลบ — ใช้ทั้งแท็บคีย์ลัดและแท็บการจัดวาง
+private struct ShortcutField: View {
+    let target: ShortcutTarget
+    let emptyText: String
+    let minWidth: CGFloat
+    @ObservedObject var recorder: ShortcutRecorder
+    @ObservedObject private var settings = Settings.shared
+
+    var body: some View {
+        let isRecording = recorder.recording == target
+        let shortcut = settings.allShortcuts[target]
+        HStack(spacing: 6) {
+            Button { recorder.toggle(target) } label: {
+                Text(isRecording ? "กดปุ่มที่ต้องการ…" : (shortcut?.display ?? emptyText))
+                    .foregroundStyle(isRecording ? Color.accentColor : (shortcut == nil ? .secondary : .primary))
+                    .frame(minWidth: minWidth)
+            }
+            Button {
+                recorder.stop()
+                settings.setShortcut(nil, for: target)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tertiary)
+            .opacity(shortcut == nil ? 0 : 1)
+            .disabled(shortcut == nil)
+            .help("ลบคีย์ลัดนี้")
+        }
     }
 }
 
@@ -317,8 +363,9 @@ struct ShortcutsTab: View {
                 Spacer()
                 Button("คืนค่าตั้งต้น") {
                     recorder.stop()
-                    recorder.note = nil
-                    settings.shortcuts = Shortcut.defaults
+                    let names = settings.resetShortcuts().map { "“\(ShortcutTarget.layout($0).title)”" }
+                    recorder.note = names.isEmpty
+                        ? nil : "ชุดการจัดวาง \(names.joined(separator: ", ")) ใช้ปุ่มซ้ำกับค่าตั้งต้น จึงไม่มีคีย์ลัดแล้ว"
                 }
                 .disabled(settings.shortcuts == Shortcut.defaults)
             }
@@ -329,27 +376,8 @@ struct ShortcutsTab: View {
     }
 
     private func row(_ action: TidyAction) -> some View {
-        let isRecording = recorder.recording == action
-        let shortcut = settings.shortcuts[action]
-        return LabeledContent {
-            HStack(spacing: 6) {
-                Button { recorder.toggle(action) } label: {
-                    Text(isRecording ? "กดปุ่มที่ต้องการ…" : (shortcut?.display ?? "ไม่ได้ตั้ง"))
-                        .foregroundStyle(isRecording ? Color.accentColor : (shortcut == nil ? .secondary : .primary))
-                        .frame(minWidth: 118)
-                }
-                Button {
-                    recorder.stop()
-                    settings.shortcuts[action] = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tertiary)
-                .opacity(shortcut == nil ? 0 : 1)
-                .disabled(shortcut == nil)
-                .help("ลบคีย์ลัดนี้")
-            }
+        LabeledContent {
+            ShortcutField(target: .action(action), emptyText: "ไม่ได้ตั้ง", minWidth: 118, recorder: recorder)
         } label: {
             Label { Text(action.title) } icon: { Image(nsImage: action.glyph).frame(width: 22) }
         }
