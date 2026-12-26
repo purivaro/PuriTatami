@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `puritatami://moveToDesktop?pid=N&desktop=2` พาหน้าต่างหน้าสุดของแอปนั้นไป Desktop ที่ 2 ของจอที่มันอยู่
     /// `puritatami://showDesktop?desktop=1[&display=2]` เลื่อนจอ (ลำดับจากซ้าย · ไม่ใส่ = จอที่เมาส์อยู่) ไป Desktop นั้น
     /// `puritatami://releaseKeys` บอกระบบว่าปุ่ม ⌃ / fn ถูกปล่อยแล้ว (เผื่อธงจากคีย์ลัดที่จำลองค้าง)
+    /// `puritatami://launchAtLogin?on=1` เปิดแอปเองเมื่อเข้าสู่ระบบ (`on=0` = เลิก) — ตัวเดียวกับสวิตช์ในหน้าตั้งค่า ผลเขียนลง log
     /// `puritatami://probeDesktops` เขียนลง log ว่าหน้าต่างไหนอยู่ Desktop ไหน และจับแถบชื่อได้ตรงไหน (อ่านอย่างเดียว)
     func application(_ application: NSApplication, open urls: [URL]) {
         // puritatami:// = ชื่อเดิมของแอป ยังรับไว้ให้สคริปต์เก่าใช้ได้
@@ -66,6 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     NSSound.beep()
                 }
+            case "launchAtLogin":
+                let on = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "on" }?.value
+                guard let on, ["0", "1"].contains(on) else { NSSound.beep(); continue }
+                let error = LaunchAtLogin.set(on == "1")
+                Logger(subsystem: "com.purivaro.puritidy", category: "app").notice(
+                    "เปิดเมื่อเข้าสู่ระบบ: \(LaunchAtLogin.isOn ? "เปิด" : "ปิด", privacy: .public)\(error.map { " · ตั้งไม่สำเร็จ: \($0)" } ?? "", privacy: .public)")
             case "snapshot": keeper.capture("สั่งผ่าน URL")
             case "restoreAll": keeper.restore()
             // ชุดที่บันทึกไว้ ระบุด้วยชื่อ: puritatami://saveLayout?name=งาน (บันทึก/ทับ) · layout?name=งาน (เรียกคืน) · deleteLayout?name=งาน
